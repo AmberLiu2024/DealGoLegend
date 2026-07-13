@@ -90,6 +90,16 @@ describe("socket server", () => {
 
     const offer = await emitAck<GameState>(joiner, CLIENT_EVENTS.SUBMIT_OFFER, { actionId: actionId("offer"), amount: 50_000 });
     expect(offer.ok && offer.data.phase).toBe("WAITING_FOR_CONTESTANT_DECISION");
+    const negotiation = await emitAck<GameState>(creator, CLIENT_EVENTS.REQUEST_NEGOTIATION, {
+      actionId: actionId("negotiation"),
+      amount: 60_000
+    });
+    expect(negotiation.ok && negotiation.data.phase).toBe("WAITING_FOR_BANKER_NEGOTIATION_RESPONSE");
+    const negotiationAccepted = await emitAck<GameState>(joiner, CLIENT_EVENTS.RESPOND_NEGOTIATION, {
+      actionId: actionId("negotiation-accept"),
+      accepted: true
+    });
+    expect(negotiationAccepted.ok && negotiationAccepted.data.currentOffer).toBe(60_000);
     const reject = await emitAck<GameState>(creator, CLIENT_EVENTS.REJECT_OFFER, { actionId: actionId("reject") });
     expect(reject.ok && reject.data.phase).toBe("OPENING_CASES");
 
@@ -127,6 +137,94 @@ describe("socket server", () => {
     second.disconnect();
   });
 
+  it("does not attach one socket to two player identities during reconnect", async () => {
+    const first = Client(url);
+    const second = Client(url);
+    const created = await emitAck<AuthResult>(first, CLIENT_EVENTS.ROOM_CREATE, {
+      nickname: "First",
+      preferredRole: "contestant"
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const joined = await emitAck<AuthResult>(second, CLIENT_EVENTS.ROOM_JOIN, {
+      roomCode: created.data.roomCode,
+      nickname: "Second",
+      preferredRole: "banker"
+    });
+    expect(joined.ok).toBe(true);
+    if (!joined.ok) return;
+
+    const switchedIdentity = await emitAck<GameState>(first, CLIENT_EVENTS.ROOM_RECONNECT, {
+      roomCode: created.data.roomCode,
+      playerId: joined.data.playerId,
+      token: joined.data.token
+    });
+    expect(switchedIdentity.ok).toBe(true);
+    if (switchedIdentity.ok) {
+      expect(switchedIdentity.data.players.find((player) => player.id === joined.data.playerId)?.isYou).toBe(true);
+      expect(switchedIdentity.data.players.find((player) => player.id === created.data.playerId)?.connected).toBe(false);
+    }
+
+    first.disconnect();
+    second.disconnect();
+  });
+
+  it("uses custom room rules and can keep roles between games", async () => {
+    const contestant = Client(url);
+    const banker = Client(url);
+    const rules = {
+      prizeValues: [1, 100, 500, 1_000, 5_000, 10_000],
+      casesPerRound: [2, 1, 1],
+      negotiationLimit: 0,
+      autoSwapRoles: false
+    };
+    const created = await emitAck<AuthResult>(contestant, CLIENT_EVENTS.ROOM_CREATE, {
+      nickname: "Custom contestant",
+      preferredRole: "contestant",
+      rules
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(created.data.state.rules).toEqual(rules);
+
+    const joined = await emitAck<AuthResult>(banker, CLIENT_EVENTS.ROOM_JOIN, {
+      roomCode: created.data.roomCode,
+      nickname: "Custom banker",
+      preferredRole: "banker"
+    });
+    expect(joined.ok).toBe(true);
+    if (!joined.ok) return;
+
+    await emitAck<GameState>(contestant, CLIENT_EVENTS.PLAYER_READY, { actionId: actionId("custom-ready-a"), ready: true });
+    await emitAck<GameState>(banker, CLIENT_EVENTS.PLAYER_READY, { actionId: actionId("custom-ready-b"), ready: true });
+    const started = await emitAck<GameState>(contestant, CLIENT_EVENTS.GAME_START, { actionId: actionId("custom-start") });
+    expect(started.ok && started.data.unopenedCaseNumbers).toHaveLength(6);
+    await emitAck<GameState>(contestant, CLIENT_EVENTS.CHOOSE_PERSONAL_CASE, { actionId: actionId("custom-personal"), caseNumber: 1 });
+    await emitAck<GameState>(contestant, CLIENT_EVENTS.OPEN_CASE, { actionId: actionId("custom-open-2"), caseNumber: 2 });
+    const opened = await emitAck<GameState>(contestant, CLIENT_EVENTS.OPEN_CASE, { actionId: actionId("custom-open-3"), caseNumber: 3 });
+    expect(opened.ok && opened.data.phase).toBe("WAITING_FOR_BANKER_OFFER");
+    await emitAck<GameState>(banker, CLIENT_EVENTS.SUBMIT_OFFER, { actionId: actionId("custom-offer"), amount: 500 });
+    const negotiation = await emitAck<GameState>(contestant, CLIENT_EVENTS.REQUEST_NEGOTIATION, {
+      actionId: actionId("custom-negotiation"),
+      amount: 600
+    });
+    expect(negotiation.ok).toBe(false);
+    const accepted = await emitAck<GameState>(contestant, CLIENT_EVENTS.ACCEPT_OFFER, { actionId: actionId("custom-accept") });
+    expect(accepted.ok && accepted.data.phase).toBe("GAME_OVER");
+
+    const previousContestantId = created.data.playerId;
+    await emitAck<GameState>(contestant, CLIENT_EVENTS.REQUEST_REMATCH, { actionId: actionId("custom-rematch-a"), mode: "random" });
+    const rematched = await emitAck<GameState>(banker, CLIENT_EVENTS.REQUEST_REMATCH, { actionId: actionId("custom-rematch-b"), mode: "random" });
+    expect(rematched.ok && rematched.data.unopenedCaseNumbers).toHaveLength(6);
+    if (rematched.ok) {
+      expect(rematched.data.players.find((player) => player.id === previousContestantId)?.role).toBe("contestant");
+      expect(rematched.data.rules).toEqual(rules);
+    }
+
+    contestant.disconnect();
+    banker.disconnect();
+  });
+
   it("auto-generates banker offers in single-player mode without leaking hidden cases", async () => {
     const player = Client(url);
     const created = await emitAck<AuthResult>(player, CLIENT_EVENTS.ROOM_CREATE, {
@@ -157,6 +255,19 @@ describe("socket server", () => {
     expect(last?.currentBankerMessage).toEqual(expect.any(String));
     expect(last?.offerHistory).toHaveLength(1);
     expect(JSON.stringify(last)).not.toContain("caseValues");
+
+    const requestedAmount = (last?.currentOffer ?? 0) + 100;
+    const negotiation = await emitAck<GameState>(player, CLIENT_EVENTS.REQUEST_NEGOTIATION, {
+      actionId: actionId("solo-negotiation"),
+      amount: requestedAmount
+    });
+    expect(negotiation.ok).toBe(true);
+    if (negotiation.ok) {
+      expect(negotiation.data.negotiationsUsed).toBe(1);
+      expect(negotiation.data.pendingNegotiation).toBeNull();
+      expect(negotiation.data.negotiationHistory).toHaveLength(1);
+      expect(negotiation.data.phase).not.toBe("WAITING_FOR_BANKER_NEGOTIATION_RESPONSE");
+    }
 
     const manualOffer = await emitAck<GameState>(player, CLIENT_EVENTS.SUBMIT_OFFER, { actionId: actionId("solo-manual-offer"), amount: 100 });
     expect(manualOffer.ok).toBe(false);

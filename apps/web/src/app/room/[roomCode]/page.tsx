@@ -3,13 +3,13 @@
 import { Dices, Play, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type Role } from "@deal-go-legend/shared";
 import { actionId, emitAck, getSocket } from "@/lib/socket";
 import { loadSession } from "@/lib/session";
 import { RulesDialog } from "@/components/RulesDialog";
 
-const activePhases = new Set(["CHOOSING_PERSONAL_CASE", "OPENING_CASES", "WAITING_FOR_BANKER_OFFER", "WAITING_FOR_CONTESTANT_DECISION", "FINAL_REVEAL", "GAME_OVER"]);
+const activePhases = new Set(["CHOOSING_PERSONAL_CASE", "OPENING_CASES", "WAITING_FOR_BANKER_OFFER", "WAITING_FOR_CONTESTANT_DECISION", "WAITING_FOR_BANKER_NEGOTIATION_RESPONSE", "FINAL_REVEAL", "GAME_OVER"]);
 
 export default function RoomPage() {
   const params = useParams<{ roomCode: string }>();
@@ -18,6 +18,7 @@ export default function RoomPage() {
   const [state, setState] = useState<GameState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const latestVersionRef = useRef(0);
   const me = useMemo(() => state?.players.find((player) => player.isYou), [state]);
   const gameIsActive = Boolean(state && activePhases.has(state.phase));
 
@@ -29,7 +30,9 @@ export default function RoomPage() {
     }
     const socket = getSocket();
     const onState = (next: GameState) => {
-      setState((current) => (!current || next.version >= current.version ? next : current));
+      if (next.version < latestVersionRef.current) return;
+      latestVersionRef.current = next.version;
+      setState(next);
     };
     socket.on(SERVER_EVENTS.ROOM_STATE, onState);
     emitAck<GameState>(CLIENT_EVENTS.ROOM_RECONNECT, session).then((result) => {
@@ -47,7 +50,10 @@ export default function RoomPage() {
     const result = await emitAck<GameState>(eventName, payload);
     setPending(false);
     if (result.ok) {
-      setState(result.data);
+      if (result.data.version >= latestVersionRef.current) {
+        latestVersionRef.current = result.data.version;
+        setState(result.data);
+      }
       return true;
     } else {
       setError(result.error.message);

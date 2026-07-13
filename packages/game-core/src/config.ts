@@ -14,7 +14,9 @@ export const defaultGameConfig: GameConfig = {
   casesPerRound: DEFAULT_CASES_PER_ROUND,
   currency: "USD",
   roomExpirationMinutes: 30,
-  reconnectGracePeriodSeconds: 300
+  reconnectGracePeriodSeconds: 300,
+  negotiationLimit: 1,
+  autoSwapRoles: true
 };
 
 export function validateGameConfig(config: GameConfig): void {
@@ -40,6 +42,9 @@ export function validateGameConfig(config: GameConfig): void {
     if (!Number.isInteger(count) || count <= 0) {
       throw new Error("casesPerRound values must be positive integers");
     }
+  }
+  if (!Number.isInteger(config.negotiationLimit) || config.negotiationLimit < 0 || config.negotiationLimit > 5) {
+    throw new Error("negotiationLimit must be an integer from 0 to 5");
   }
   const firstScheduledOpenCount = config.casesPerRound.reduce((sum, count) => sum + count, 0);
   if (firstScheduledOpenCount > config.caseCount - 2) {

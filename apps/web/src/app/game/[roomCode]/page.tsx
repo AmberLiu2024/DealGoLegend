@@ -4,23 +4,18 @@ import { HandCoins, Home, RefreshCcw } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type Money } from "@deal-go-legend/shared";
+import { CLIENT_EVENTS, SERVER_EVENTS, type GameState } from "@deal-go-legend/shared";
 import { actionId, emitAck, getSocket } from "@/lib/socket";
 import { formatMoney, parseMoneyToCents, stats } from "@/lib/money";
 import { loadSession } from "@/lib/session";
 import { playCaseOpenSound, unlockAudioEffects } from "@/lib/sound-effects";
-
-const allPrizes: Money[] = [
-  1, 100, 500, 1000, 2500, 5000, 7500, 10000, 20000, 30000, 40000, 50000, 75000,
-  100000, 500000, 1000000, 2500000, 5000000, 7500000, 10000000, 20000000,
-  30000000, 40000000, 50000000, 75000000, 100000000
-];
 
 const activePhases = new Set<GameState["phase"]>([
   "CHOOSING_PERSONAL_CASE",
   "OPENING_CASES",
   "WAITING_FOR_BANKER_OFFER",
   "WAITING_FOR_CONTESTANT_DECISION",
+  "WAITING_FOR_BANKER_NEGOTIATION_RESPONSE",
   "FINAL_REVEAL",
   "GAME_OVER"
 ]);
@@ -33,6 +28,8 @@ export default function GamePage() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [offer, setOffer] = useState("");
+  const [negotiationAmount, setNegotiationAmount] = useState("");
+  const [reconnectComplete, setReconnectComplete] = useState(false);
   const latestVersionRef = useRef(0);
   const openedCountRef = useRef<number | null>(null);
   const me = useMemo(() => state?.players.find((player) => player.isYou), [state]);
@@ -66,6 +63,7 @@ export default function GamePage() {
     emitAck<GameState>(CLIENT_EVENTS.ROOM_RECONNECT, session).then((result) => {
       if (result.ok) applyState(result.data);
       else setError(result.error.message);
+      setReconnectComplete(true);
     });
     return () => {
       socket.off(SERVER_EVENTS.GAME_STATE, applyState);
@@ -84,10 +82,10 @@ export default function GamePage() {
   }, []);
 
   useEffect(() => {
-    if (state && !activePhases.has(state.phase)) {
+    if (reconnectComplete && state && !activePhases.has(state.phase)) {
       router.replace(`/room/${roomCode}`);
     }
-  }, [roomCode, router, state]);
+  }, [reconnectComplete, roomCode, router, state]);
 
   async function send(eventName: string, payload: unknown) {
     setPending(true);
@@ -116,6 +114,28 @@ export default function GamePage() {
     await send(accept ? CLIENT_EVENTS.ACCEPT_OFFER : CLIENT_EVENTS.REJECT_OFFER, { actionId: actionId() });
   }
 
+  async function submitNegotiation() {
+    if (!state || state.currentOffer === null) return;
+    const amount = parseMoneyToCents(negotiationAmount);
+    if (amount === null || amount <= state.currentOffer) {
+      setError(`讨价还价金额必须高于当前报价 ${formatMoney(state.currentOffer)}。`);
+      return;
+    }
+    if (!confirm(`本局剩余 ${Math.max(0, state.rules.negotiationLimit - state.negotiationsUsed)} 次讨价还价机会。若银行家拒绝，本轮报价将失效并直接进入下一轮。确定要求 ${formatMoney(amount)} 吗？`)) return;
+    await send(CLIENT_EVENTS.REQUEST_NEGOTIATION, { actionId: actionId(), amount });
+    setNegotiationAmount("");
+  }
+
+  async function respondToNegotiation(accepted: boolean) {
+    const request = state?.pendingNegotiation;
+    if (!request) return;
+    const message = accepted
+      ? `确定接受参赛者提出的 ${formatMoney(request.requestedAmount)} 吗？`
+      : "确定拒绝吗？拒绝后本轮报价立即失效，参赛者将继续开箱。";
+    if (!confirm(message)) return;
+    await send(CLIENT_EVENTS.RESPOND_NEGOTIATION, { actionId: actionId(), accepted });
+  }
+
   if (!state) {
     return (
       <main className="shell panel stack">
@@ -128,11 +148,14 @@ export default function GamePage() {
   }
 
   const openedByCase = new Map(state.openedCases.map((entry) => [entry.caseNumber, entry.value]));
-  const caseNumbers = state.unopenedCaseNumbers.length > 0 ? Array.from({ length: 26 }, (_, index) => index + 1) : [];
+  const caseNumbers = state.unopenedCaseNumbers.length > 0 ? Array.from({ length: state.rules.prizeValues.length }, (_, index) => index + 1) : [];
   const canChoosePersonal = myRole === "contestant" && state.phase === "CHOOSING_PERSONAL_CASE";
   const canOpen = myRole === "contestant" && state.phase === "OPENING_CASES";
   const canOffer = myRole === "banker" && state.phase === "WAITING_FOR_BANKER_OFFER";
   const canDecide = myRole === "contestant" && state.phase === "WAITING_FOR_CONTESTANT_DECISION";
+  const negotiationsRemaining = Math.max(0, state.rules.negotiationLimit - state.negotiationsUsed);
+  const canNegotiate = canDecide && negotiationsRemaining > 0;
+  const negotiationPending = state.phase === "WAITING_FOR_BANKER_NEGOTIATION_RESPONSE" ? state.pendingNegotiation : null;
   const currentOffer = state.currentOffer;
   const currentOfferRatio =
     currentOffer !== null && remainingStats.avg > 0 ? Math.round((currentOffer / remainingStats.avg) * 100) : null;
@@ -153,7 +176,7 @@ export default function GamePage() {
         <aside className="panel stack">
           <h2>奖金板</h2>
           <div className="prize-board">
-            {allPrizes.map((value) => (
+            {state.rules.prizeValues.map((value) => (
               <div className={`prize ${openedValues.has(value) ? "gone" : ""}`} key={value}>
                 {formatMoney(value)}
               </div>
@@ -236,6 +259,41 @@ export default function GamePage() {
             </div>
           ) : null}
 
+          {canNegotiate ? (
+            <div className="stack">
+              <input
+                className="offer-input"
+                value={negotiationAmount}
+                onChange={(event) => setNegotiationAmount(event.target.value)}
+                placeholder="输入希望获得的金额"
+                disabled={pending}
+              />
+              <button className="btn" disabled={pending} onClick={submitNegotiation}>
+                <HandCoins size={18} /> 讨价还价（剩余 {negotiationsRemaining} 次）
+              </button>
+            </div>
+          ) : null}
+
+          {myRole === "contestant" && state.rules.negotiationLimit > 0 && negotiationsRemaining === 0 && !negotiationPending ? (
+            <p className="muted">本局讨价还价机会已经用完。</p>
+          ) : null}
+
+          {negotiationPending ? (
+            <div className="offer stack">
+              <span>讨价还价请求</span>
+              <p>原报价：{formatMoney(negotiationPending.originalOffer)}</p>
+              <strong>目标金额：{formatMoney(negotiationPending.requestedAmount)}</strong>
+              {myRole === "banker" ? (
+                <div className="row">
+                  <button className="btn primary" disabled={pending} onClick={() => respondToNegotiation(true)}>接受</button>
+                  <button className="btn danger" disabled={pending} onClick={() => respondToNegotiation(false)}>拒绝并进入下一轮</button>
+                </div>
+              ) : (
+                <p className="muted">等待银行家回应……</p>
+              )}
+            </div>
+          ) : null}
+
           {canDecide ? (
             <div className="row">
               <button className="btn primary" disabled={pending} onClick={() => chooseDecision(true)}>Deal</button>
@@ -248,7 +306,7 @@ export default function GamePage() {
             {state.offerHistory.length === 0 ? <p className="muted">暂无报价</p> : null}
             {state.offerHistory.map((record, index) => (
               <div className="stat" key={`${record.createdAt}-${index}`}>
-                <span>第 {record.roundIndex + 1} 轮 · 剩余 {record.remainingPrizeCount} 个金额</span>
+                <span>第 {record.roundIndex + 1} 轮 · {record.kind === "NEGOTIATED" ? "讨价还价后" : "银行家报价"} · 剩余 {record.remainingPrizeCount} 个金额</span>
                 {formatMoney(record.amount)}
                 {record.bankerMessage ? <p className="muted">{record.bankerMessage}</p> : null}
               </div>
@@ -270,6 +328,7 @@ function phaseText(phase: GameState["phase"]): string {
     OPENING_CASES: "开箱",
     WAITING_FOR_BANKER_OFFER: "等待银行家报价",
     WAITING_FOR_CONTESTANT_DECISION: "等待参赛者决定",
+    WAITING_FOR_BANKER_NEGOTIATION_RESPONSE: "等待银行家回应讨价还价",
     FINAL_REVEAL: "最终揭晓",
     GAME_OVER: "游戏结束"
   };
@@ -297,7 +356,9 @@ function GameOver({ state, onRematch }: { state: GameState; onRematch: (mode: "k
         </div>
       </details>
       <div className="row">
-        <button className="btn primary row" disabled={state.series.seriesOver} onClick={() => onRematch("random")}><RefreshCcw size={18} /> 准备轮换重开</button>
+        <button className="btn primary row" disabled={state.series.seriesOver} onClick={() => onRematch("random")}>
+          <RefreshCcw size={18} /> {state.rules.autoSwapRoles ? "准备交换角色重开" : "准备按原角色重开"}
+        </button>
       </div>
     </div>
   );

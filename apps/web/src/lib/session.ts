@@ -9,19 +9,29 @@ function key(roomCode: string): string {
 }
 
 export function saveSession(session: StoredSession): void {
-  localStorage.setItem(key(session.roomCode), JSON.stringify(session));
+  const storageKey = key(session.roomCode);
+  sessionStorage.setItem(storageKey, JSON.stringify(session));
+  localStorage.removeItem(storageKey);
 }
 
 export function loadSession(roomCode: string): StoredSession | null {
-  const raw = localStorage.getItem(key(roomCode));
+  const storageKey = key(roomCode);
+  const sessionValue = sessionStorage.getItem(storageKey);
+  const raw = sessionValue ?? localStorage.getItem(storageKey);
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as StoredSession;
+    const session = JSON.parse(raw) as StoredSession;
+    if (!sessionValue) {
+      sessionStorage.setItem(storageKey, raw);
+    }
+    return session;
   } catch {
     return null;
   }
 }
 
 export function clearSession(roomCode: string): void {
-  localStorage.removeItem(key(roomCode));
+  const storageKey = key(roomCode);
+  sessionStorage.removeItem(storageKey);
+  localStorage.removeItem(storageKey);
 }

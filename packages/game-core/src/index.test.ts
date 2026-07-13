@@ -8,6 +8,8 @@ import {
   defaultGameConfig,
   openCase,
   rejectOffer,
+  requestNegotiation,
+  respondToNegotiation,
   secureShuffle,
   submitOffer
 } from "./index.js";
@@ -19,6 +21,14 @@ const players: PublicPlayerState[] = [
 
 function startedGame() {
   return choosePersonalCase(createGame("ABC234", players, defaultGameConfig, DEFAULT_PRIZE_VALUES), "p1", 1);
+}
+
+function firstOfferGame(amount = 20_000) {
+  let game = startedGame();
+  for (const caseNumber of [2, 3, 4, 5, 6, 7]) {
+    game = openCase(game, "p1", caseNumber);
+  }
+  return submitOffer(game, "p2", amount);
 }
 
 describe("game-core", () => {
@@ -84,6 +94,57 @@ describe("game-core", () => {
     expect(game.publicState.phase).toBe("OPENING_CASES");
     expect(game.publicState.roundIndex).toBe(1);
     expect(game.publicState.casesToOpenThisRound).toBe(5);
+  });
+
+  it("lets the contestant request a higher amount once and lets the banker accept it", () => {
+    let game = requestNegotiation(firstOfferGame(), "p1", 25_000);
+    expect(game.publicState.phase).toBe("WAITING_FOR_BANKER_NEGOTIATION_RESPONSE");
+    expect(game.publicState.negotiationsUsed).toBe(1);
+    expect(game.publicState.pendingNegotiation?.requestedAmount).toBe(25_000);
+
+    game = respondToNegotiation(game, "p2", true);
+    expect(game.publicState.phase).toBe("WAITING_FOR_CONTESTANT_DECISION");
+    expect(game.publicState.currentOffer).toBe(25_000);
+    expect(game.publicState.offerHistory.at(-1)?.kind).toBe("NEGOTIATED");
+    expect(game.publicState.negotiationHistory.at(-1)?.result).toBe("ACCEPTED");
+    expect(() => requestNegotiation(game, "p1", 30_000)).toThrow("机会已经用完");
+  });
+
+  it("requires a higher amount and only the banker can respond", () => {
+    const offered = firstOfferGame();
+    expect(() => requestNegotiation(offered, "p1", 20_000)).toThrow("必须高于当前报价");
+    const requested = requestNegotiation(offered, "p1", 25_000);
+    expect(() => respondToNegotiation(requested, "p1", true)).toThrow("只有银行家");
+  });
+
+  it("skips the offer when the banker rejects without counting a contestant rejection", () => {
+    const requested = requestNegotiation(firstOfferGame(), "p1", 25_000);
+    const game = respondToNegotiation(requested, "p2", false);
+    expect(game.publicState.phase).toBe("OPENING_CASES");
+    expect(game.publicState.roundIndex).toBe(1);
+    expect(game.publicState.currentOffer).toBeNull();
+    expect(game.publicState.rejectionCount).toBe(0);
+    expect(game.publicState.negotiationHistory.at(-1)?.result).toBe("REJECTED");
+  });
+
+  it("settles the personal case when the banker rejects a final negotiation", () => {
+    let game = startedGame();
+    let nextCase = 2;
+    while (game.publicState.unopenedCaseNumbers.length > 2) {
+      while (game.publicState.phase === "OPENING_CASES") {
+        game = openCase(game, "p1", nextCase);
+        nextCase += 1;
+      }
+      game = submitOffer(game, "p2", 100_000);
+      if (game.publicState.unopenedCaseNumbers.length <= 2) break;
+      game = rejectOffer(game, "p1");
+    }
+    const rejectionCount = game.publicState.rejectionCount;
+    game = requestNegotiation(game, "p1", 200_000);
+    game = respondToNegotiation(game, "p2", false);
+    expect(game.publicState.phase).toBe("GAME_OVER");
+    expect(game.publicState.endingType).toBe("CASE_VALUE");
+    expect(game.publicState.rejectionCount).toBe(rejectionCount);
   });
 
   it("runs the final two-case flow and pays the personal case on final no deal", () => {

@@ -1,5 +1,5 @@
 import type { CoreGame } from "@deal-go-legend/game-core";
-import type { GameMode, GameState, PublicPlayerState, Role, SeriesState, SinglePlayerConfig } from "@deal-go-legend/shared";
+import type { GameConfig, GameMode, GameState, PublicPlayerState, Role, SeriesState, SinglePlayerConfig } from "@deal-go-legend/shared";
 
 export interface PlayerRecord {
   id: string;
@@ -19,6 +19,7 @@ export interface RoomRecord {
   version: number;
   mode: GameMode;
   singlePlayerConfig: SinglePlayerConfig | null;
+  gameConfig: GameConfig;
   series: SeriesState;
   gameResultRecorded: boolean;
   players: PlayerRecord[];
@@ -106,6 +107,12 @@ export function roomPublicState(room: RoomRecord, viewerId?: string): GameState 
     version: room.version,
     mode: room.mode,
     singlePlayerConfig: room.singlePlayerConfig,
+    rules: {
+      prizeValues: [...room.gameConfig.prizeValues],
+      casesPerRound: [...room.gameConfig.casesPerRound],
+      negotiationLimit: room.gameConfig.negotiationLimit,
+      autoSwapRoles: room.gameConfig.autoSwapRoles
+    },
     phase,
     roundIndex: 0,
     casesToOpenThisRound: 0,
@@ -117,6 +124,9 @@ export function roomPublicState(room: RoomRecord, viewerId?: string): GameState 
     currentOffer: null,
     currentBankerMessage: null,
     offerHistory: [],
+    negotiationsUsed: 0,
+    pendingNegotiation: null,
+    negotiationHistory: [],
     rejectionCount: 0,
     highestRejectedOfferRatio: 0,
     finalPayout: null,

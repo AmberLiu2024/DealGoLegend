@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { MAX_OFFER_CENTS } from "@deal-go-legend/shared";
 import type {
   GameConfig,
   GameState,
@@ -99,6 +100,12 @@ export function createGame(
       version: 0,
       mode,
       singlePlayerConfig,
+      rules: {
+        prizeValues: [...config.prizeValues],
+        casesPerRound: [...config.casesPerRound],
+        negotiationLimit: config.negotiationLimit,
+        autoSwapRoles: config.autoSwapRoles
+      },
       phase: "CHOOSING_PERSONAL_CASE",
       roundIndex: 0,
       casesToOpenThisRound: config.casesPerRound[0] ?? 1,
@@ -110,6 +117,9 @@ export function createGame(
       currentOffer: null,
       currentBankerMessage: null,
       offerHistory: [],
+      negotiationsUsed: 0,
+      pendingNegotiation: null,
+      negotiationHistory: [],
       rejectionCount: 0,
       highestRejectedOfferRatio: 0,
       finalPayout: null,
@@ -215,6 +225,7 @@ export function applyBankerOffer(game: CoreGame, amount: Money, bankerMessage?: 
           remainingPrizeCount: game.publicState.remainingPrizeValues.length,
           createdAt: Date.now(),
           offerRatio,
+          kind: "BANKER",
           ...(bankerMessage ? { bankerMessage } : {})
         }
       ]
@@ -246,9 +257,17 @@ export function acceptOffer(game: CoreGame, playerId: string): CoreGame {
 export function rejectOffer(game: CoreGame, playerId: string, config: GameConfig = defaultGameConfig): CoreGame {
   assertPhase(game.publicState, "WAITING_FOR_CONTESTANT_DECISION");
   assertRole(game.publicState.players, playerId, "contestant");
+  return advanceAfterOffer(game, config, true);
+}
+
+function advanceAfterOffer(game: CoreGame, config: GameConfig, trackContestantRejection: boolean): CoreGame {
   const personalCaseNumber = game.publicState.personalCaseNumber ?? error("尚未选择个人箱");
   const currentOffer = game.publicState.currentOffer;
   const rejectedOfferRatio = currentOffer === null ? 0 : currentOffer / Math.max(1, expectedValue(game.publicState.remainingPrizeValues));
+  const rejectionCount = game.publicState.rejectionCount + (trackContestantRejection ? 1 : 0);
+  const highestRejectedOfferRatio = trackContestantRejection
+    ? Math.max(game.publicState.highestRejectedOfferRatio, rejectedOfferRatio)
+    : game.publicState.highestRejectedOfferRatio;
   const nonPersonalUnopened = game.publicState.unopenedCaseNumbers.filter((entry) => entry !== personalCaseNumber);
   if (nonPersonalUnopened.length <= 1) {
     const personalCaseValue = game.privateState.caseValues[personalCaseNumber] ?? error("个人箱金额不存在");
@@ -268,8 +287,9 @@ export function rejectOffer(game: CoreGame, playerId: string, config: GameConfig
         remainingPrizeValues: [personalCaseValue],
         currentOffer: null,
         currentBankerMessage: null,
-        rejectionCount: game.publicState.rejectionCount + 1,
-        highestRejectedOfferRatio: Math.max(game.publicState.highestRejectedOfferRatio, rejectedOfferRatio),
+        pendingNegotiation: null,
+        rejectionCount,
+        highestRejectedOfferRatio,
         finalPayout: personalCaseValue,
         endingType: "CASE_VALUE",
         personalCaseValue,
@@ -288,8 +308,107 @@ export function rejectOffer(game: CoreGame, playerId: string, config: GameConfig
       casesToOpenThisRound: roundTarget(config, roundIndex, nonPersonalUnopened.length),
       currentOffer: null,
       currentBankerMessage: null,
-      rejectionCount: game.publicState.rejectionCount + 1,
-      highestRejectedOfferRatio: Math.max(game.publicState.highestRejectedOfferRatio, rejectedOfferRatio)
+      pendingNegotiation: null,
+      rejectionCount,
+      highestRejectedOfferRatio
+    }
+  };
+}
+
+export function requestNegotiation(game: CoreGame, playerId: string, requestedAmount: Money): CoreGame {
+  assertPhase(game.publicState, "WAITING_FOR_CONTESTANT_DECISION");
+  assertRole(game.publicState.players, playerId, "contestant");
+  const currentOffer = game.publicState.currentOffer;
+  if (currentOffer === null) {
+    error("当前没有可讨价还价的报价");
+  }
+  if (game.publicState.negotiationsUsed >= game.publicState.rules.negotiationLimit) {
+    error("本局讨价还价机会已经用完");
+  }
+  if (!Number.isSafeInteger(requestedAmount) || requestedAmount < 0 || requestedAmount > MAX_OFFER_CENTS) {
+    error("讨价还价金额无效");
+  }
+  if (requestedAmount <= currentOffer) {
+    error("讨价还价金额必须高于当前报价");
+  }
+  return {
+    privateState: game.privateState,
+    publicState: {
+      ...game.publicState,
+      phase: "WAITING_FOR_BANKER_NEGOTIATION_RESPONSE",
+      negotiationsUsed: game.publicState.negotiationsUsed + 1,
+      pendingNegotiation: {
+        originalOffer: currentOffer,
+        requestedAmount,
+        requestedAt: Date.now()
+      }
+    }
+  };
+}
+
+export function respondToNegotiation(
+  game: CoreGame,
+  playerId: string,
+  accepted: boolean,
+  config: GameConfig = defaultGameConfig
+): CoreGame {
+  assertRole(game.publicState.players, playerId, "banker");
+  return applyNegotiationResponse(game, accepted, config);
+}
+
+export function applyNegotiationResponse(
+  game: CoreGame,
+  accepted: boolean,
+  config: GameConfig = defaultGameConfig
+): CoreGame {
+  assertPhase(game.publicState, "WAITING_FOR_BANKER_NEGOTIATION_RESPONSE");
+  const pending = game.publicState.pendingNegotiation ?? error("当前没有待回应的讨价还价请求");
+  const resolvedAt = Date.now();
+  const negotiationHistory = [
+    ...game.publicState.negotiationHistory,
+    {
+      ...pending,
+      result: accepted ? ("ACCEPTED" as const) : ("REJECTED" as const),
+      resolvedAt
+    }
+  ];
+  if (!accepted) {
+    return advanceAfterOffer(
+      {
+        privateState: game.privateState,
+        publicState: {
+          ...game.publicState,
+          pendingNegotiation: null,
+          negotiationHistory
+        }
+      },
+      config,
+      false
+    );
+  }
+
+  const expected = expectedValue(game.publicState.remainingPrizeValues);
+  const offerRatio = expected > 0 ? pending.requestedAmount / expected : 0;
+  return {
+    privateState: game.privateState,
+    publicState: {
+      ...game.publicState,
+      phase: "WAITING_FOR_CONTESTANT_DECISION",
+      currentOffer: pending.requestedAmount,
+      currentBankerMessage: "银行家接受了参赛者的讨价还价。",
+      pendingNegotiation: null,
+      negotiationHistory,
+      offerHistory: [
+        ...game.publicState.offerHistory,
+        {
+          roundIndex: game.publicState.roundIndex,
+          amount: pending.requestedAmount,
+          remainingPrizeCount: game.publicState.remainingPrizeValues.length,
+          createdAt: resolvedAt,
+          offerRatio,
+          kind: "NEGOTIATED"
+        }
+      ]
     }
   };
 }
