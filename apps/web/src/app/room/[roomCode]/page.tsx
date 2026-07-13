@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type Role } from "@deal-room/shared";
 import { actionId, emitAck, getSocket } from "@/lib/socket";
 import { loadSession } from "@/lib/session";
+import { RulesDialog } from "@/components/RulesDialog";
 
 const activePhases = new Set(["CHOOSING_PERSONAL_CASE", "OPENING_CASES", "WAITING_FOR_BANKER_OFFER", "WAITING_FOR_CONTESTANT_DECISION", "GAME_OVER"]);
 
@@ -67,7 +68,10 @@ export default function RoomPage() {
     <main className="shell">
       <header className="topbar">
         <h1 className="brand">房间 {roomCode}</h1>
-        <Link className="btn" href="/">返回首页</Link>
+        <div className="row">
+          <RulesDialog />
+          <Link className="btn" href="/">返回首页</Link>
+        </div>
       </header>
 
       <section className="panel stack">

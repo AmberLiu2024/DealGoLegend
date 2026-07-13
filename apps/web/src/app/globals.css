@@ -155,8 +155,49 @@ select {
   color: #ffe4e4;
 }
 
+.icon-btn {
+  min-height: 36px;
+  width: 36px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: #202633;
+  color: var(--text);
+  cursor: pointer;
+}
+
 .error {
   color: #ffb5b5;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.68);
+}
+
+.modal {
+  width: min(560px, 100%);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px;
+  background: #14171d;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.42);
+}
+
+.modal h2 {
+  margin: 0;
+}
+
+.rules-list {
+  margin: 14px 0;
+  padding-left: 24px;
+  line-height: 1.65;
 }
 
 .game-grid {
