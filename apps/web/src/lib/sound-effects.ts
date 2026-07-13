@@ -9,19 +9,19 @@ function context(): AudioContext | null {
   return audioContext;
 }
 
-function gainNode(ctx: AudioContext, gain: number, duration: number): GainNode {
+function gainNode(ctx: AudioContext, gain: number, duration: number, attack = 0.02): GainNode {
   const node = ctx.createGain();
   const now = ctx.currentTime;
   node.gain.setValueAtTime(0.0001, now);
-  node.gain.exponentialRampToValueAtTime(gain, now + 0.02);
+  node.gain.exponentialRampToValueAtTime(gain, now + attack);
   node.gain.exponentialRampToValueAtTime(0.0001, now + duration);
   node.connect(ctx.destination);
   return node;
 }
 
-function playTone(ctx: AudioContext, frequency: number, start: number, duration: number, gain: number): void {
+function playTone(ctx: AudioContext, frequency: number, start: number, duration: number, gain: number, type: OscillatorType = "triangle"): void {
   const oscillator = ctx.createOscillator();
-  oscillator.type = "triangle";
+  oscillator.type = type;
   oscillator.frequency.setValueAtTime(frequency, start);
   oscillator.connect(gainNode(ctx, gain, duration));
   oscillator.start(start);
@@ -36,13 +36,14 @@ function playLightSound(ctx: AudioContext): void {
 }
 
 function playThunderSound(ctx: AudioContext): void {
-  const duration = 1.1;
+  const duration = 1.45;
   const sampleRate = ctx.sampleRate;
   const buffer = ctx.createBuffer(1, Math.floor(sampleRate * duration), sampleRate);
   const channel = buffer.getChannelData(0);
   for (let index = 0; index < channel.length; index += 1) {
     const decay = 1 - index / channel.length;
-    channel[index] = (Math.random() * 2 - 1) * decay * decay;
+    const crack = index < sampleRate * 0.12 ? 1.5 : 1;
+    channel[index] = (Math.random() * 2 - 1) * decay * decay * crack;
   }
 
   const noise = ctx.createBufferSource();
@@ -50,16 +51,39 @@ function playThunderSound(ctx: AudioContext): void {
 
   const filter = ctx.createBiquadFilter();
   filter.type = "lowpass";
-  filter.frequency.setValueAtTime(180, ctx.currentTime);
-  filter.frequency.exponentialRampToValueAtTime(55, ctx.currentTime + duration);
+  filter.frequency.setValueAtTime(520, ctx.currentTime);
+  filter.frequency.exponentialRampToValueAtTime(65, ctx.currentTime + duration);
+
+  const compressor = ctx.createDynamicsCompressor();
+  compressor.threshold.setValueAtTime(-24, ctx.currentTime);
+  compressor.knee.setValueAtTime(18, ctx.currentTime);
+  compressor.ratio.setValueAtTime(5, ctx.currentTime);
+  compressor.attack.setValueAtTime(0.003, ctx.currentTime);
+  compressor.release.setValueAtTime(0.35, ctx.currentTime);
 
   noise.connect(filter);
-  filter.connect(gainNode(ctx, 0.32, duration));
+  filter.connect(compressor);
+  compressor.connect(gainNode(ctx, 0.55, duration, 0.006));
   noise.start();
   noise.stop(ctx.currentTime + duration);
 
-  playTone(ctx, 48, ctx.currentTime, 0.65, 0.22);
-  playTone(ctx, 36, ctx.currentTime + 0.18, 0.75, 0.18);
+  playTone(ctx, 64, ctx.currentTime, 0.22, 0.2, "sawtooth");
+  playTone(ctx, 43, ctx.currentTime + 0.08, 0.9, 0.34, "sawtooth");
+  playTone(ctx, 32, ctx.currentTime + 0.28, 1.05, 0.28, "triangle");
+}
+
+export function unlockAudioEffects(): void {
+  const ctx = context();
+  if (!ctx) return;
+  ctx.resume()
+    .then(() => {
+      const buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      source.start();
+    })
+    .catch(() => undefined);
 }
 
 export function playCaseOpenSound(value: Money): void {

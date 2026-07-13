@@ -8,7 +8,7 @@ import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type Money } from "@deal-
 import { actionId, emitAck, getSocket } from "@/lib/socket";
 import { formatMoney, parseMoneyToCents, stats } from "@/lib/money";
 import { loadSession } from "@/lib/session";
-import { playCaseOpenSound } from "@/lib/sound-effects";
+import { playCaseOpenSound, unlockAudioEffects } from "@/lib/sound-effects";
 
 const allPrizes: Money[] = [
   1, 100, 500, 1000, 2500, 5000, 7500, 10000, 20000, 30000, 40000, 50000, 75000,
@@ -62,6 +62,16 @@ export default function GamePage() {
       socket.off(SERVER_EVENTS.ROOM_STATE, applyState);
     };
   }, [roomCode]);
+
+  useEffect(() => {
+    const unlock = () => unlockAudioEffects();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    window.addEventListener("keydown", unlock, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
 
   async function send(eventName: string, payload: unknown) {
     setPending(true);
@@ -158,6 +168,7 @@ export default function GamePage() {
                   disabled={disabled}
                   key={caseNumber}
                   onClick={() => {
+                    unlockAudioEffects();
                     const eventName = canChoosePersonal ? CLIENT_EVENTS.CHOOSE_PERSONAL_CASE : CLIENT_EVENTS.OPEN_CASE;
                     send(eventName, { actionId: actionId(), caseNumber });
                   }}
