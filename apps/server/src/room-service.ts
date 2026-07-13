@@ -10,9 +10,9 @@ import {
   rejectOffer,
   submitOffer
 } from "@deal-room/game-core";
-import type { BankerDifficulty, BankerPersonality, GameError, GameMode, GameState, PublicPlayerState, Role } from "@deal-room/shared";
+import type { BankerDifficulty, BankerPersonality, GameError, GameMode, GameState, Money, PublicPlayerState, Role, RoundPlayerScore, RoundRecord } from "@deal-room/shared";
 import type { RoomRecord, RoomStore } from "./room-store.js";
-import { publicPlayers, roomPublicState } from "./room-store.js";
+import { emptySeries, publicPlayers, roomPublicState } from "./room-store.js";
 
 const ROOM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
@@ -91,6 +91,10 @@ function playerBySocket(room: RoomRecord, socketId: string) {
   return room.players.find((player) => player.socketId === socketId && player.connected);
 }
 
+function playerTotal(seriesScores: RoundPlayerScore[], playerId: string): Money {
+  return seriesScores.find((score) => score.playerId === playerId)?.totalScoreAfterRound ?? 0;
+}
+
 export class RoomService {
   constructor(private readonly store: RoomStore) {}
 
@@ -100,7 +104,8 @@ export class RoomService {
     preferredRole?: Role,
     mode: GameMode = "TWO_PLAYER",
     bankerDifficulty: BankerDifficulty = "normal",
-    bankerPersonality: BankerPersonality = "showman"
+    bankerPersonality: BankerPersonality = "showman",
+    targetScoreDiff: Money | null = null
   ): { room: RoomRecord; playerId: string; token: string; state: GameState } {
     let code = makeCode();
     while (this.store.get(code)) {
@@ -122,6 +127,8 @@ export class RoomService {
               bankerPersonality
             }
           : null,
+      series: emptySeries(targetScoreDiff),
+      gameResultRecorded: false,
       players: [
         {
           id: playerId,
@@ -261,10 +268,13 @@ export class RoomService {
     this.ensureAction(room, actionId);
     if (room.mode === "TWO_PLAYER" && room.players.length !== 2) fail("NEED_TWO_PLAYERS", "需要两名玩家才能开始");
     if (room.mode === "SINGLE_PLAYER" && room.players.length !== 1) fail("INVALID_MODE", "单人模式只能有一名玩家");
+    if (room.series.seriesOver) fail("SERIES_OVER", "系列赛已经结束，不能开始新一局");
+    if (room.game) fail("GAME_ALREADY_STARTED", "当前已经有一局进行中");
     if (!room.players.every((entry) => entry.role)) fail("ROLE_REQUIRED", "需要先确定角色");
     if (!room.players.every((entry) => entry.ready)) fail("READY_REQUIRED", "准备后才能开始");
     const players: PublicPlayerState[] = publicPlayers(room);
     room.game = createGame(room.code, players, defaultGameConfig, undefined, room.mode, room.singlePlayerConfig);
+    room.gameResultRecorded = false;
     touch(room);
     return { room, state: roomPublicState(room, player.id) };
   }
@@ -295,22 +305,30 @@ export class RoomService {
     const { room, player } = this.requirePlayer(socketId);
     this.ensureAction(room, actionId);
     if (!room.game || room.game.publicState.phase !== "GAME_OVER") fail("NOT_GAME_OVER", "本局尚未结束");
-    if (mode === "swap") {
-      for (const entry of room.players) {
-        entry.role = entry.role ? opposite(entry.role) : null;
-      }
+    if (room.series.seriesOver) fail("SERIES_OVER", "系列赛已经结束，不能再来一局");
+    player.ready = true;
+    const allReady = room.players.every((entry) => entry.ready);
+    if (!allReady) {
+      touch(room);
+      return { room, state: roomPublicState(room, player.id) };
     }
-    if (mode === "random" && room.players.length === 2) {
+    if (room.mode === "TWO_PLAYER" && room.players.length === 2) {
       const firstContestant = randomInt(2) === 0;
       const first = room.players[0] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
       const second = room.players[1] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
       first.role = firstContestant ? "contestant" : "banker";
       second.role = firstContestant ? "banker" : "contestant";
     }
-    for (const entry of room.players) {
-      entry.ready = false;
+    if (room.mode === "SINGLE_PLAYER") {
+      const first = room.players[0] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
+      first.role = "contestant";
     }
-    room.game = null;
+    for (const entry of room.players) {
+      entry.ready = true;
+    }
+    const players: PublicPlayerState[] = publicPlayers(room);
+    room.game = createGame(room.code, players, defaultGameConfig, undefined, room.mode, room.singlePlayerConfig);
+    room.gameResultRecorded = false;
     touch(room);
     return { room, state: roomPublicState(room, player.id) };
   }
@@ -341,8 +359,88 @@ export class RoomService {
     if (!room.game) fail("GAME_NOT_STARTED", "游戏尚未开始");
     room.game = action(room.game, player.id);
     this.applyComputerOfferIfNeeded(room);
+    this.recordCompletedGameIfNeeded(room);
     touch(room);
     return { room, state: roomPublicState(room, player.id) };
+  }
+
+  private recordCompletedGameIfNeeded(room: RoomRecord): void {
+    if (!room.game || room.gameResultRecorded || room.game.publicState.phase !== "GAME_OVER") {
+      return;
+    }
+    const state = room.game.publicState;
+    if (!state.endingType || state.personalCaseValue === undefined) {
+      return;
+    }
+    const contestant = state.players.find((entry) => entry.role === "contestant") ?? fail("PLAYER_NOT_FOUND", "参赛者不存在");
+    const banker = state.players.find((entry) => entry.role === "banker");
+    const bankerPlayerId = banker?.id ?? "computer-banker";
+    const bankerNickname = banker?.nickname ?? "电脑银行家";
+    const bankerOffer = state.endingType === "DEAL" ? state.finalPayout ?? 0 : state.offerHistory[state.offerHistory.length - 1]?.amount ?? 0;
+    const contestantScore = bankerOffer - state.personalCaseValue;
+    const bankerScore = state.personalCaseValue - bankerOffer;
+    const previousScores = room.series.totalScores;
+    const contestantTotal = playerTotal(previousScores, contestant.id) + contestantScore;
+    const bankerTotal = playerTotal(previousScores, bankerPlayerId) + bankerScore;
+    const roundNumber = room.series.roundRecords.length + 1;
+    const nextScores: RoundPlayerScore[] = [
+      ...previousScores.filter((score) => score.playerId !== contestant.id && score.playerId !== bankerPlayerId),
+      {
+        playerId: contestant.id,
+        nickname: contestant.nickname,
+        role: "contestant",
+        score: contestantScore,
+        totalScoreAfterRound: contestantTotal
+      },
+      {
+        playerId: bankerPlayerId,
+        nickname: bankerNickname,
+        role: "banker",
+        score: bankerScore,
+        totalScoreAfterRound: bankerTotal
+      }
+    ];
+    const firstParticipant = room.players[0];
+    const secondParticipant = room.mode === "SINGLE_PLAYER" ? { id: bankerPlayerId, nickname: bankerNickname } : room.players[1];
+    const totalScoreDiff =
+      firstParticipant && secondParticipant ? playerTotal(nextScores, firstParticipant.id) - playerTotal(nextScores, secondParticipant.id) : contestantTotal - bankerTotal;
+    const roundRecord: RoundRecord = {
+      roundNumber,
+      endedAt: Date.now(),
+      endingType: state.endingType,
+      contestantPlayerId: contestant.id,
+      bankerPlayerId,
+      contestantNickname: contestant.nickname,
+      bankerNickname,
+      bankerOffer,
+      personalCaseValue: state.personalCaseValue,
+      contestantScore,
+      bankerScore,
+      roundScoreDiff: contestantScore - bankerScore,
+      totalScoreDiffAfterRound: totalScoreDiff,
+      playerScores: nextScores.filter((score) => score.playerId === contestant.id || score.playerId === bankerPlayerId)
+    };
+    const target = room.series.targetScoreDiff;
+    const seriesOver = target !== null && Math.abs(totalScoreDiff) >= target;
+    const winner =
+      seriesOver && firstParticipant && secondParticipant
+        ? totalScoreDiff >= 0
+          ? firstParticipant
+          : secondParticipant
+        : null;
+    room.series = {
+      ...room.series,
+      totalScores: nextScores,
+      totalScoreDiff,
+      roundRecords: [...room.series.roundRecords, roundRecord],
+      seriesOver,
+      winnerPlayerId: winner?.id ?? null,
+      winnerNickname: winner?.nickname ?? null
+    };
+    room.gameResultRecorded = true;
+    for (const entry of room.players) {
+      entry.ready = false;
+    }
   }
 
   private secureRng(): number {

@@ -237,6 +237,7 @@ export default function GamePage() {
               </div>
             ))}
           </div>
+          <ScoreBoard state={state} />
         </aside>
       </section>
     </main>
@@ -267,6 +268,9 @@ function GameOver({ state, onRematch }: { state: GameState; onRematch: (mode: "k
       <p>结束方式：{state.endingType === "DEAL" ? "接受银行家报价" : "坚持到最后获得箱内金额"}</p>
       {state.endingType === "DEAL" ? <p>你接受了 {formatMoney(state.finalPayout ?? 0)}。你的箱子中原本有 {formatMoney(state.personalCaseValue ?? 0)}。</p> : null}
       {lastOffer !== null ? <p>最后一次报价：{formatMoney(lastOffer)}</p> : null}
+      {state.series.seriesOver ? (
+        <p className="error">系列赛结束：{state.series.winnerNickname ?? "领先玩家"} 获胜。</p>
+      ) : null}
       <details>
         <summary>全部箱子金额</summary>
         <div className="prize-board" style={{ marginTop: 10 }}>
@@ -276,10 +280,50 @@ function GameOver({ state, onRematch }: { state: GameState; onRematch: (mode: "k
         </div>
       </details>
       <div className="row">
-        <button className="btn primary row" onClick={() => onRematch("keep")}><RefreshCcw size={18} /> 保持角色</button>
-        <button className="btn" onClick={() => onRematch("swap")}>交换角色</button>
-        <button className="btn" onClick={() => onRematch("random")}>重新随机</button>
+        <button className="btn primary row" disabled={state.series.seriesOver} onClick={() => onRematch("random")}><RefreshCcw size={18} /> 准备随机重开</button>
       </div>
     </div>
+  );
+}
+
+function ScoreBoard({ state }: { state: GameState }) {
+  const records = state.series.roundRecords;
+  return (
+    <section className="stack">
+      <h3>积分记录</h3>
+      {state.series.targetScoreDiff !== null ? (
+        <p className="muted">结束积分差：{formatMoney(state.series.targetScoreDiff)}</p>
+      ) : null}
+      <div className="stack">
+        {state.series.totalScores.length === 0 ? <p className="muted">本系列赛暂无积分</p> : null}
+        {state.series.totalScores.map((score) => (
+          <div className="stat" key={score.playerId}>
+            <span>{score.nickname}</span>
+            {formatMoney(score.totalScoreAfterRound)}
+          </div>
+        ))}
+      </div>
+      <div className="stat">
+        <span>总积分差</span>
+        {formatMoney(state.series.totalScoreDiff)}
+      </div>
+      {records.length > 0 ? (
+        <details>
+          <summary>每局详情</summary>
+          <div className="stack" style={{ marginTop: 10 }}>
+            {records.map((record) => (
+              <div className="stat" key={record.roundNumber}>
+                <span>
+                  第 {record.roundNumber} 局 · {record.endingType === "DEAL" ? "接受报价" : "坚持到底"}
+                </span>
+                <p>参赛者：{record.contestantNickname}，银行家：{record.bankerNickname}</p>
+                <p>报价：{formatMoney(record.bankerOffer)}，个人箱：{formatMoney(record.personalCaseValue)}</p>
+                <p>本局差值：{formatMoney(record.roundScoreDiff)}，总差值：{formatMoney(record.totalScoreDiffAfterRound)}</p>
+              </div>
+            ))}
+          </div>
+        </details>
+      ) : null}
+    </section>
   );
 }

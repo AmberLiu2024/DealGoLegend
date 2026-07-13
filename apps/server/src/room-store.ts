@@ -1,5 +1,5 @@
 import type { CoreGame } from "@deal-room/game-core";
-import type { GameMode, GameState, PublicPlayerState, Role, SinglePlayerConfig } from "@deal-room/shared";
+import type { GameMode, GameState, PublicPlayerState, Role, SeriesState, SinglePlayerConfig } from "@deal-room/shared";
 
 export interface PlayerRecord {
   id: string;
@@ -19,6 +19,8 @@ export interface RoomRecord {
   version: number;
   mode: GameMode;
   singlePlayerConfig: SinglePlayerConfig | null;
+  series: SeriesState;
+  gameResultRecorded: boolean;
   players: PlayerRecord[];
   game: CoreGame | null;
   processedActionIds: Set<string>;
@@ -77,12 +79,25 @@ export function publicPlayers(room: RoomRecord, viewerId?: string): PublicPlayer
   }));
 }
 
+export function emptySeries(targetScoreDiff: number | null): SeriesState {
+  return {
+    targetScoreDiff,
+    totalScoreDiff: 0,
+    totalScores: [],
+    roundRecords: [],
+    seriesOver: false,
+    winnerPlayerId: null,
+    winnerNickname: null
+  };
+}
+
 export function roomPublicState(room: RoomRecord, viewerId?: string): GameState {
   if (room.game) {
     return {
       ...room.game.publicState,
       version: room.version,
-      players: publicPlayers(room, viewerId)
+      players: publicPlayers(room, viewerId),
+      series: room.series
     };
   }
   const phase = room.players.some((player) => player.role === null) ? "ROLE_SELECTION" : room.players.every((player) => player.ready) ? "READY" : "LOBBY";
@@ -106,6 +121,7 @@ export function roomPublicState(room: RoomRecord, viewerId?: string): GameState 
     highestRejectedOfferRatio: 0,
     finalPayout: null,
     endingType: null,
-    players: publicPlayers(room, viewerId)
+    players: publicPlayers(room, viewerId),
+    series: room.series
   };
 }

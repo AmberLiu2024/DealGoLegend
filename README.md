@@ -135,6 +135,14 @@ Two-player:
 8. The banker submits an offer.
 9. The contestant chooses Deal or No Deal.
 10. The game ends when the contestant accepts an offer or rejects the final offer and keeps the personal case value.
+11. After a round ends, both players can ready for a rematch. Once both are ready, roles are randomized and a new round starts automatically.
+
+Scoring:
+
+- Contestant score for a round: `banker offer - personal case value`
+- Banker score for a round: `personal case value - banker offer`
+- The game records each round's roles, ending type, offer, personal case value, round score difference, and total score difference.
+- When creating a room, you can set an optional ending score difference. If the total score difference reaches that threshold, the series ends and the leading player wins.
 
 ## Useful Commands
 

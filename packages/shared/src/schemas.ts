@@ -25,7 +25,8 @@ export const createRoomSchema = z.object({
   preferredRole: roleSchema.optional(),
   mode: gameModeSchema.default("TWO_PLAYER"),
   bankerDifficulty: bankerDifficultySchema.default("normal"),
-  bankerPersonality: bankerPersonalitySchema.default("showman")
+  bankerPersonality: bankerPersonalitySchema.default("showman"),
+  targetScoreDiff: z.number().int().positive().max(MAX_OFFER_CENTS).optional()
 });
 
 export const joinRoomSchema = z.object({

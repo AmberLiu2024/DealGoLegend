@@ -162,4 +162,92 @@ describe("socket server", () => {
     expect(manualOffer.ok).toBe(false);
     player.disconnect();
   });
+
+  it("records round scores and starts a random-role rematch after both players are ready", async () => {
+    const contestant = Client(url);
+    const banker = Client(url);
+    const created = await emitAck<AuthResult>(contestant, CLIENT_EVENTS.ROOM_CREATE, {
+      nickname: "Contestant",
+      preferredRole: "contestant"
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const joined = await emitAck<AuthResult>(banker, CLIENT_EVENTS.ROOM_JOIN, {
+      roomCode: created.data.roomCode,
+      nickname: "Banker",
+      preferredRole: "banker"
+    });
+    expect(joined.ok).toBe(true);
+    if (!joined.ok) return;
+
+    await emitAck<GameState>(contestant, CLIENT_EVENTS.PLAYER_READY, { actionId: actionId("score-ready-a"), ready: true });
+    await emitAck<GameState>(banker, CLIENT_EVENTS.PLAYER_READY, { actionId: actionId("score-ready-b"), ready: true });
+    await emitAck<GameState>(contestant, CLIENT_EVENTS.GAME_START, { actionId: actionId("score-start") });
+    await emitAck<GameState>(contestant, CLIENT_EVENTS.CHOOSE_PERSONAL_CASE, { actionId: actionId("score-personal"), caseNumber: 1 });
+    for (const caseNumber of [2, 3, 4, 5, 6, 7]) {
+      await emitAck<GameState>(contestant, CLIENT_EVENTS.OPEN_CASE, { actionId: actionId(`score-open-${caseNumber}`), caseNumber });
+    }
+    await emitAck<GameState>(banker, CLIENT_EVENTS.SUBMIT_OFFER, { actionId: actionId("score-offer"), amount: 50_000 });
+    const accepted = await emitAck<GameState>(contestant, CLIENT_EVENTS.ACCEPT_OFFER, { actionId: actionId("score-accept") });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+
+    const record = accepted.data.series.roundRecords[0];
+    expect(record).toBeDefined();
+    if (!record) return;
+    expect(record.bankerOffer).toBe(50_000);
+    expect(record.contestantScore).toBe(record.bankerOffer - record.personalCaseValue);
+    expect(record.bankerScore).toBe(record.personalCaseValue - record.bankerOffer);
+    expect(record.roundScoreDiff).toBe(record.contestantScore - record.bankerScore);
+
+    const firstReady = await emitAck<GameState>(contestant, CLIENT_EVENTS.REQUEST_REMATCH, { actionId: actionId("rematch-a"), mode: "random" });
+    expect(firstReady.ok && firstReady.data.phase).toBe("GAME_OVER");
+    const secondReady = await emitAck<GameState>(banker, CLIENT_EVENTS.REQUEST_REMATCH, { actionId: actionId("rematch-b"), mode: "random" });
+    expect(secondReady.ok && secondReady.data.phase).toBe("CHOOSING_PERSONAL_CASE");
+    if (secondReady.ok) {
+      expect(secondReady.data.players.map((player) => player.role).sort()).toEqual(["banker", "contestant"]);
+      expect(secondReady.data.series.roundRecords).toHaveLength(1);
+    }
+
+    contestant.disconnect();
+    banker.disconnect();
+  });
+
+  it("ends the series when the total score difference reaches the configured target", async () => {
+    const contestant = Client(url);
+    const banker = Client(url);
+    const created = await emitAck<AuthResult>(contestant, CLIENT_EVENTS.ROOM_CREATE, {
+      nickname: "A",
+      preferredRole: "contestant",
+      targetScoreDiff: 1
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const joined = await emitAck<AuthResult>(banker, CLIENT_EVENTS.ROOM_JOIN, {
+      roomCode: created.data.roomCode,
+      nickname: "B",
+      preferredRole: "banker"
+    });
+    expect(joined.ok).toBe(true);
+
+    await emitAck<GameState>(contestant, CLIENT_EVENTS.PLAYER_READY, { actionId: actionId("target-ready-a"), ready: true });
+    await emitAck<GameState>(banker, CLIENT_EVENTS.PLAYER_READY, { actionId: actionId("target-ready-b"), ready: true });
+    await emitAck<GameState>(contestant, CLIENT_EVENTS.GAME_START, { actionId: actionId("target-start") });
+    await emitAck<GameState>(contestant, CLIENT_EVENTS.CHOOSE_PERSONAL_CASE, { actionId: actionId("target-personal"), caseNumber: 1 });
+    for (const caseNumber of [2, 3, 4, 5, 6, 7]) {
+      await emitAck<GameState>(contestant, CLIENT_EVENTS.OPEN_CASE, { actionId: actionId(`target-open-${caseNumber}`), caseNumber });
+    }
+    await emitAck<GameState>(banker, CLIENT_EVENTS.SUBMIT_OFFER, { actionId: actionId("target-offer"), amount: 0 });
+    const accepted = await emitAck<GameState>(contestant, CLIENT_EVENTS.ACCEPT_OFFER, { actionId: actionId("target-accept") });
+    expect(accepted.ok).toBe(true);
+    if (accepted.ok) {
+      expect(accepted.data.series.seriesOver).toBe(true);
+      expect(accepted.data.series.winnerPlayerId).toEqual(expect.any(String));
+    }
+    const rematch = await emitAck<GameState>(contestant, CLIENT_EVENTS.REQUEST_REMATCH, { actionId: actionId("target-rematch"), mode: "random" });
+    expect(rematch.ok).toBe(false);
+
+    contestant.disconnect();
+    banker.disconnect();
+  });
 });

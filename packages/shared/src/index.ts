@@ -62,6 +62,41 @@ export interface PublicCaseValue {
   value: Money;
 }
 
+export interface RoundPlayerScore {
+  playerId: string;
+  nickname: string;
+  role: Role;
+  score: Money;
+  totalScoreAfterRound: Money;
+}
+
+export interface RoundRecord {
+  roundNumber: number;
+  endedAt: number;
+  endingType: "DEAL" | "CASE_VALUE";
+  contestantPlayerId: string;
+  bankerPlayerId: string;
+  contestantNickname: string;
+  bankerNickname: string;
+  bankerOffer: Money;
+  personalCaseValue: Money;
+  contestantScore: Money;
+  bankerScore: Money;
+  roundScoreDiff: Money;
+  totalScoreDiffAfterRound: Money;
+  playerScores: RoundPlayerScore[];
+}
+
+export interface SeriesState {
+  targetScoreDiff: Money | null;
+  totalScoreDiff: Money;
+  totalScores: RoundPlayerScore[];
+  roundRecords: RoundRecord[];
+  seriesOver: boolean;
+  winnerPlayerId: string | null;
+  winnerNickname: string | null;
+}
+
 export interface GameState {
   roomCode: string;
   version: number;
@@ -85,6 +120,7 @@ export interface GameState {
   players: PublicPlayerState[];
   finalCaseValues?: PublicCaseValue[];
   personalCaseValue?: Money;
+  series: SeriesState;
 }
 
 export interface GameConfig {

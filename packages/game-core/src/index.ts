@@ -114,7 +114,16 @@ export function createGame(
       highestRejectedOfferRatio: 0,
       finalPayout: null,
       endingType: null,
-      players
+      players,
+      series: {
+        targetScoreDiff: null,
+        totalScoreDiff: 0,
+        totalScores: [],
+        roundRecords: [],
+        seriesOver: false,
+        winnerPlayerId: null,
+        winnerNickname: null
+      }
     }
   };
 }

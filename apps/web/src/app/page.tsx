@@ -12,9 +12,11 @@ import { createRoomSchema, joinRoomSchema } from "@deal-room/shared/schemas";
 import { emitAck } from "@/lib/socket";
 import { saveSession } from "@/lib/session";
 import { RulesDialog } from "@/components/RulesDialog";
+import { parseMoneyToCents } from "@/lib/money";
 
-const createFormSchema = createRoomSchema.extend({
-  preferredRole: z.enum(["contestant", "banker", "none"]).default("none")
+const createFormSchema = createRoomSchema.omit({ targetScoreDiff: true }).extend({
+  preferredRole: z.enum(["contestant", "banker", "none"]).default("none"),
+  targetScore: z.string().default("")
 });
 
 const joinFormSchema = joinRoomSchema.omit({ token: true }).extend({
@@ -41,7 +43,8 @@ export default function HomePage() {
       preferredRole: "contestant",
       mode: "SINGLE_PLAYER",
       bankerDifficulty: "normal",
-      bankerPersonality: "showman"
+      bankerPersonality: "showman",
+      targetScore: ""
     }
   });
   const joinForm = useForm<JoinForm>({
@@ -52,12 +55,18 @@ export default function HomePage() {
   async function createRoom(values: CreateForm) {
     setError(null);
     const preferredRole = values.preferredRole === "none" ? undefined : values.preferredRole;
+    const targetScoreDiff = values.targetScore.trim() === "" ? undefined : parseMoneyToCents(values.targetScore);
+    if (targetScoreDiff === null) {
+      setError("结束积分差必须是非负金额，最多两位小数。");
+      return;
+    }
     const result = await emitAck<RoomAuthResult>(CLIENT_EVENTS.ROOM_CREATE, {
       nickname: values.nickname,
       preferredRole,
       mode: values.mode,
       bankerDifficulty: values.bankerDifficulty,
-      bankerPersonality: values.bankerPersonality
+      bankerPersonality: values.bankerPersonality,
+      targetScoreDiff
     });
     if (!result.ok) {
       setError(result.error.message);
@@ -136,6 +145,10 @@ export default function HomePage() {
               </label>
             </>
           ) : null}
+          <label className="field">
+            结束积分差（可选）
+            <input {...createForm.register("targetScore")} placeholder="例如 500000，留空则不限" />
+          </label>
           {createForm.formState.errors.nickname ? <span className="error">{createForm.formState.errors.nickname.message}</span> : null}
           <button className="btn primary row" type="submit" disabled={createForm.formState.isSubmitting}>
             <PlusCircle size={18} /> 创建
