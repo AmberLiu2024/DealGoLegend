@@ -126,4 +126,40 @@ describe("socket server", () => {
     first.disconnect();
     second.disconnect();
   });
+
+  it("auto-generates banker offers in single-player mode without leaking hidden cases", async () => {
+    const player = Client(url);
+    const created = await emitAck<AuthResult>(player, CLIENT_EVENTS.ROOM_CREATE, {
+      nickname: "Solo",
+      mode: "SINGLE_PLAYER",
+      bankerDifficulty: "normal",
+      bankerPersonality: "showman"
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const ready = await emitAck<GameState>(player, CLIENT_EVENTS.PLAYER_READY, { actionId: actionId("solo-ready"), ready: true });
+    expect(ready.ok).toBe(true);
+    const started = await emitAck<GameState>(player, CLIENT_EVENTS.GAME_START, { actionId: actionId("solo-start") });
+    expect(started.ok && started.data.mode).toBe("SINGLE_PLAYER");
+    const chosen = await emitAck<GameState>(player, CLIENT_EVENTS.CHOOSE_PERSONAL_CASE, { actionId: actionId("solo-personal"), caseNumber: 1 });
+    expect(chosen.ok && chosen.data.phase).toBe("OPENING_CASES");
+
+    let last: GameState | null = null;
+    for (const caseNumber of [2, 3, 4, 5, 6, 7]) {
+      const opened = await emitAck<GameState>(player, CLIENT_EVENTS.OPEN_CASE, { actionId: actionId(`solo-open-${caseNumber}`), caseNumber });
+      expect(opened.ok).toBe(true);
+      if (opened.ok) last = opened.data;
+    }
+
+    expect(last?.phase).toBe("WAITING_FOR_CONTESTANT_DECISION");
+    expect(last?.currentOffer).toEqual(expect.any(Number));
+    expect(last?.currentBankerMessage).toEqual(expect.any(String));
+    expect(last?.offerHistory).toHaveLength(1);
+    expect(JSON.stringify(last)).not.toContain("caseValues");
+
+    const manualOffer = await emitAck<GameState>(player, CLIENT_EVENTS.SUBMIT_OFFER, { actionId: actionId("solo-manual-offer"), amount: 100 });
+    expect(manualOffer.ok).toBe(false);
+    player.disconnect();
+  });
 });

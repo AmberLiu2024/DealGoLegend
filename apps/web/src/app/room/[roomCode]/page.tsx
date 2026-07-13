@@ -91,17 +91,21 @@ export default function RoomPage() {
 
       <section className="panel stack" style={{ marginTop: 16 }}>
         <h2>角色与准备</h2>
-        <div className="row">
-          <button className="btn" disabled={pending || Boolean(me?.ready)} onClick={() => send(CLIENT_EVENTS.ROLE_SELECT, { actionId: actionId(), role: "contestant" satisfies Role })}>
-            参赛者
-          </button>
-          <button className="btn" disabled={pending || Boolean(me?.ready)} onClick={() => send(CLIENT_EVENTS.ROLE_SELECT, { actionId: actionId(), role: "banker" satisfies Role })}>
-            银行家
-          </button>
-          <button className="btn row" disabled={pending || (state?.players.length ?? 0) < 2} onClick={() => send(CLIENT_EVENTS.ROLE_RANDOMIZE, { actionId: actionId() })}>
-            <Dices size={18} /> 随机分配
-          </button>
-        </div>
+        {state?.mode === "SINGLE_PLAYER" ? (
+          <p className="muted">单人模式：你是参赛者，电脑银行家会在每轮自动报价。</p>
+        ) : (
+          <div className="row">
+            <button className="btn" disabled={pending || Boolean(me?.ready)} onClick={() => send(CLIENT_EVENTS.ROLE_SELECT, { actionId: actionId(), role: "contestant" satisfies Role })}>
+              参赛者
+            </button>
+            <button className="btn" disabled={pending || Boolean(me?.ready)} onClick={() => send(CLIENT_EVENTS.ROLE_SELECT, { actionId: actionId(), role: "banker" satisfies Role })}>
+              银行家
+            </button>
+            <button className="btn row" disabled={pending || (state?.players.length ?? 0) < 2} onClick={() => send(CLIENT_EVENTS.ROLE_RANDOMIZE, { actionId: actionId() })}>
+              <Dices size={18} /> 随机分配
+            </button>
+          </div>
+        )}
         <div className="row">
           <button className="btn primary row" disabled={pending || !me?.role} onClick={() => send(CLIENT_EVENTS.PLAYER_READY, { actionId: actionId(), ready: !me?.ready })}>
             <ShieldCheck size={18} /> {me?.ready ? "取消准备" : "准备"}

@@ -3,6 +3,17 @@ export type Money = number;
 export type Role = "contestant" | "banker";
 export type Seat = Role | "spectator";
 
+export type GameMode = "SINGLE_PLAYER" | "TWO_PLAYER";
+
+export type BankerDifficulty = "easy" | "normal" | "hard" | "ruthless";
+
+export type BankerPersonality = "rational" | "showman" | "adaptive";
+
+export interface SinglePlayerConfig {
+  bankerDifficulty: BankerDifficulty;
+  bankerPersonality: BankerPersonality;
+}
+
 export type GamePhase =
   | "LOBBY"
   | "ROLE_SELECTION"
@@ -42,6 +53,8 @@ export interface OfferRecord {
   amount: Money;
   remainingPrizeCount: number;
   createdAt: number;
+  offerRatio: number;
+  bankerMessage?: string;
 }
 
 export interface PublicCaseValue {
@@ -52,6 +65,8 @@ export interface PublicCaseValue {
 export interface GameState {
   roomCode: string;
   version: number;
+  mode: GameMode;
+  singlePlayerConfig: SinglePlayerConfig | null;
   phase: GamePhase;
   roundIndex: number;
   casesToOpenThisRound: number;
@@ -61,7 +76,10 @@ export interface GameState {
   unopenedCaseNumbers: number[];
   remainingPrizeValues: Money[];
   currentOffer: Money | null;
+  currentBankerMessage: string | null;
   offerHistory: OfferRecord[];
+  rejectionCount: number;
+  highestRejectedOfferRatio: number;
   finalPayout: Money | null;
   endingType: "DEAL" | "CASE_VALUE" | null;
   players: PublicPlayerState[];

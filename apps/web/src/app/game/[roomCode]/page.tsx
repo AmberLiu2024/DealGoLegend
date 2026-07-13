@@ -106,6 +106,11 @@ export default function GamePage() {
   const canOpen = myRole === "contestant" && state.phase === "OPENING_CASES";
   const canOffer = myRole === "banker" && state.phase === "WAITING_FOR_BANKER_OFFER";
   const canDecide = myRole === "contestant" && state.phase === "WAITING_FOR_CONTESTANT_DECISION";
+  const currentOffer = state.currentOffer;
+  const currentOfferRatio =
+    currentOffer !== null && remainingStats.avg > 0 ? Math.round((currentOffer / remainingStats.avg) * 100) : null;
+  const prizesAboveOffer =
+    currentOffer === null ? null : state.remainingPrizeValues.filter((value) => value > currentOffer).length;
 
   return (
     <main className="shell">
@@ -183,15 +188,25 @@ export default function GamePage() {
             <div className="offer">
               银行家报价
               <strong>{formatMoney(state.currentOffer)}</strong>
+              {state.currentBankerMessage ? <p>{state.currentBankerMessage}</p> : null}
             </div>
           ) : null}
 
-          <div className="stack">
-            <input className="offer-input" value={offer} onChange={(event) => setOffer(event.target.value)} placeholder="输入报价，例如 68000" disabled={!canOffer || pending} />
-            <button className="btn primary row" disabled={!canOffer || pending} onClick={submitBankerOffer}>
-              <HandCoins size={18} /> 提交报价
-            </button>
-          </div>
+          {state.currentOffer !== null ? (
+            <div className="stats-grid">
+              <div className="stat"><span>报价率</span>{currentOfferRatio ?? 0}%</div>
+              <div className="stat"><span>高于报价</span>{prizesAboveOffer ?? 0} 个</div>
+            </div>
+          ) : null}
+
+          {state.mode === "TWO_PLAYER" ? (
+            <div className="stack">
+              <input className="offer-input" value={offer} onChange={(event) => setOffer(event.target.value)} placeholder="输入报价，例如 68000" disabled={!canOffer || pending} />
+              <button className="btn primary row" disabled={!canOffer || pending} onClick={submitBankerOffer}>
+                <HandCoins size={18} /> 提交报价
+              </button>
+            </div>
+          ) : null}
 
           {canDecide ? (
             <div className="row">
@@ -207,6 +222,7 @@ export default function GamePage() {
               <div className="stat" key={`${record.createdAt}-${index}`}>
                 <span>第 {record.roundIndex + 1} 轮 · 剩余 {record.remainingPrizeCount} 个金额</span>
                 {formatMoney(record.amount)}
+                {record.bankerMessage ? <p className="muted">{record.bankerMessage}</p> : null}
               </div>
             ))}
           </div>

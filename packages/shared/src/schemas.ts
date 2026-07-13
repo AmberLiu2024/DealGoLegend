@@ -2,6 +2,9 @@ import { z } from "zod";
 import { MAX_OFFER_CENTS } from "./index.js";
 
 export const roleSchema = z.enum(["contestant", "banker"]);
+export const gameModeSchema = z.enum(["SINGLE_PLAYER", "TWO_PLAYER"]);
+export const bankerDifficultySchema = z.enum(["easy", "normal", "hard", "ruthless"]);
+export const bankerPersonalitySchema = z.enum(["rational", "showman", "adaptive"]);
 
 export const nicknameSchema = z
   .string()
@@ -19,7 +22,10 @@ export const actionIdSchema = z.string().min(8).max(80);
 
 export const createRoomSchema = z.object({
   nickname: nicknameSchema,
-  preferredRole: roleSchema.optional()
+  preferredRole: roleSchema.optional(),
+  mode: gameModeSchema.default("TWO_PLAYER"),
+  bankerDifficulty: bankerDifficultySchema.default("normal"),
+  bankerPersonality: bankerPersonalitySchema.default("showman")
 });
 
 export const joinRoomSchema = z.object({

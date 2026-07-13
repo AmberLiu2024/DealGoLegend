@@ -89,7 +89,7 @@ export function createServer() {
   io.on("connection", (socket) => {
     socket.on(CLIENT_EVENTS.ROOM_CREATE, (input: unknown, ack?: Ack<{ roomCode: string; playerId: string; token: string; state: GameState }>) => {
       handle(socket, createRoomSchema, ack, input, (data) => {
-        const result = service.createRoom(data.nickname, socket.id, data.preferredRole);
+        const result = service.createRoom(data.nickname, socket.id, data.preferredRole, data.mode, data.bankerDifficulty, data.bankerPersonality);
         socket.join(result.room.code);
         return {
           roomCode: result.room.code,

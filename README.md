@@ -65,6 +65,15 @@ The app will automatically list those files and play them in a loop through the 
 
 ## How To Play
 
+Single-player:
+
+1. Create a room with `Single Player`.
+2. Pick the computer banker difficulty and personality.
+3. Ready up and start.
+4. You play as the contestant; the computer banker automatically makes offers after each round.
+
+Two-player:
+
 1. Player A creates a room and shares the 6-character room code.
 2. Player B joins with that room code.
 3. Choose roles manually, or use random role assignment.
@@ -84,6 +93,7 @@ corepack pnpm test
 corepack pnpm lint
 corepack pnpm typecheck
 corepack pnpm build
+corepack pnpm simulate:banker
 ```
 
 If `pnpm` is installed globally, the same commands also work without `corepack`:
@@ -114,6 +124,7 @@ NEXT_PUBLIC_SOCKET_URL=http://localhost:4000
 - Contestant-only personal case selection
 - Contestant-only case opening
 - Banker-only offer submission
+- Computer banker offers in single-player mode
 - Deal / No Deal decisions
 - Full game settlement and case reveal
 - Rematch with keep, swap, or random roles
@@ -121,6 +132,7 @@ NEXT_PUBLIC_SOCKET_URL=http://localhost:4000
 - Server-authoritative hidden case values
 - Structured shared Socket event names and Zod validation
 - Game-core unit tests and server Socket integration tests
+- Banker simulation script for offer stability checks
 
 ## Project Structure
 

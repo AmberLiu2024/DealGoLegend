@@ -1,6 +1,8 @@
 import { randomBytes, randomInt } from "node:crypto";
 import {
   acceptOffer,
+  applyBankerOffer,
+  calculateBankerOffer,
   choosePersonalCase,
   createGame,
   defaultGameConfig,
@@ -8,7 +10,7 @@ import {
   rejectOffer,
   submitOffer
 } from "@deal-room/game-core";
-import type { GameError, GameState, PublicPlayerState, Role } from "@deal-room/shared";
+import type { BankerDifficulty, BankerPersonality, GameError, GameMode, GameState, PublicPlayerState, Role } from "@deal-room/shared";
 import type { RoomRecord, RoomStore } from "./room-store.js";
 import { publicPlayers, roomPublicState } from "./room-store.js";
 
@@ -92,24 +94,40 @@ function playerBySocket(room: RoomRecord, socketId: string) {
 export class RoomService {
   constructor(private readonly store: RoomStore) {}
 
-  createRoom(nickname: string, socketId: string, preferredRole?: Role): { room: RoomRecord; playerId: string; token: string; state: GameState } {
+  createRoom(
+    nickname: string,
+    socketId: string,
+    preferredRole?: Role,
+    mode: GameMode = "TWO_PLAYER",
+    bankerDifficulty: BankerDifficulty = "normal",
+    bankerPersonality: BankerPersonality = "showman"
+  ): { room: RoomRecord; playerId: string; token: string; state: GameState } {
     let code = makeCode();
     while (this.store.get(code)) {
       code = makeCode();
     }
     const playerId = id("player");
     const playerToken = token();
+    const role = mode === "SINGLE_PLAYER" ? "contestant" : preferredRole ?? null;
     const room: RoomRecord = {
       code,
       createdAt: Date.now(),
       updatedAt: Date.now(),
       version: 1,
+      mode,
+      singlePlayerConfig:
+        mode === "SINGLE_PLAYER"
+          ? {
+              bankerDifficulty,
+              bankerPersonality
+            }
+          : null,
       players: [
         {
           id: playerId,
           token: playerToken,
           nickname,
-          role: preferredRole ?? null,
+          role,
           ready: false,
           connected: true,
           socketId,
@@ -136,6 +154,9 @@ export class RoomService {
     }
     if (room.players.length >= 2) {
       fail("ROOM_FULL", "房间已满");
+    }
+    if (room.mode === "SINGLE_PLAYER") {
+      fail("ROOM_FULL", "单人模式房间不接受第二名玩家");
     }
     const occupiedRole = room.players[0]?.role ?? null;
     const role = preferredRole ?? (occupiedRole ? opposite(occupiedRole) : null);
@@ -213,6 +234,7 @@ export class RoomService {
   randomizeRoles(socketId: string, actionId: string): { room: RoomRecord; state: GameState } {
     const { room, player } = this.requirePlayer(socketId);
     this.ensureAction(room, actionId);
+    if (room.mode === "SINGLE_PLAYER") fail("INVALID_MODE", "单人模式不需要随机分配角色");
     if (room.players.length !== 2) fail("NEED_TWO_PLAYERS", "需要两名玩家才能随机分配角色");
     const firstContestant = randomInt(2) === 0;
     const first = room.players[0] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
@@ -237,11 +259,12 @@ export class RoomService {
   startGame(socketId: string, actionId: string): { room: RoomRecord; state: GameState } {
     const { room, player } = this.requirePlayer(socketId);
     this.ensureAction(room, actionId);
-    if (room.players.length !== 2) fail("NEED_TWO_PLAYERS", "需要两名玩家才能开始");
-    if (!room.players.every((entry) => entry.role)) fail("ROLE_REQUIRED", "双方需要先确定角色");
-    if (!room.players.every((entry) => entry.ready)) fail("READY_REQUIRED", "双方都准备后才能开始");
+    if (room.mode === "TWO_PLAYER" && room.players.length !== 2) fail("NEED_TWO_PLAYERS", "需要两名玩家才能开始");
+    if (room.mode === "SINGLE_PLAYER" && room.players.length !== 1) fail("INVALID_MODE", "单人模式只能有一名玩家");
+    if (!room.players.every((entry) => entry.role)) fail("ROLE_REQUIRED", "需要先确定角色");
+    if (!room.players.every((entry) => entry.ready)) fail("READY_REQUIRED", "准备后才能开始");
     const players: PublicPlayerState[] = publicPlayers(room);
-    room.game = createGame(room.code, players, defaultGameConfig);
+    room.game = createGame(room.code, players, defaultGameConfig, undefined, room.mode, room.singlePlayerConfig);
     touch(room);
     return { room, state: roomPublicState(room, player.id) };
   }
@@ -255,6 +278,8 @@ export class RoomService {
   }
 
   submitOffer(socketId: string, actionId: string, amount: number): { room: RoomRecord; state: GameState } {
+    const { room } = this.requirePlayer(socketId);
+    if (room.mode === "SINGLE_PLAYER") fail("INVALID_MODE", "单人模式由电脑银行家自动报价");
     return this.applyGameAction(socketId, actionId, (game, playerId) => submitOffer(game, playerId, amount));
   }
 
@@ -312,11 +337,41 @@ export class RoomService {
   ): { room: RoomRecord; state: GameState } {
     const { room, player } = this.requirePlayer(socketId);
     this.ensureAction(room, actionId);
-    if (!room.players.every((entry) => entry.connected)) fail("PLAYER_OFFLINE", "对方暂时离线，正在等待重新连接……");
+    if (room.mode === "TWO_PLAYER" && !room.players.every((entry) => entry.connected)) fail("PLAYER_OFFLINE", "对方暂时离线，正在等待重新连接……");
     if (!room.game) fail("GAME_NOT_STARTED", "游戏尚未开始");
     room.game = action(room.game, player.id);
+    this.applyComputerOfferIfNeeded(room);
     touch(room);
     return { room, state: roomPublicState(room, player.id) };
+  }
+
+  private secureRng(): number {
+    return randomInt(0, 1_000_001) / 1_000_000;
+  }
+
+  private applyComputerOfferIfNeeded(room: RoomRecord): void {
+    if (room.mode !== "SINGLE_PLAYER" || !room.game || room.game.publicState.phase !== "WAITING_FOR_BANKER_OFFER") {
+      return;
+    }
+    const singlePlayerConfig = room.singlePlayerConfig ?? {
+      bankerDifficulty: "normal" as const,
+      bankerPersonality: "showman" as const
+    };
+    const publicState = room.game.publicState;
+    const offer = calculateBankerOffer({
+      state: {
+        remainingPrizeCents: publicState.remainingPrizeValues,
+        offerIndex: publicState.offerHistory.length,
+        previousOfferCents: publicState.offerHistory[publicState.offerHistory.length - 1]?.amount ?? null,
+        offerHistoryCents: publicState.offerHistory.map((record) => record.amount),
+        rejectionCount: publicState.rejectionCount,
+        highestRejectedOfferRatio: publicState.highestRejectedOfferRatio
+      },
+      difficulty: singlePlayerConfig.bankerDifficulty,
+      personality: singlePlayerConfig.bankerPersonality,
+      rng: () => this.secureRng()
+    });
+    room.game = applyBankerOffer(room.game, offer.offerCents, offer.message);
   }
 
   private requirePlayer(socketId: string): { room: RoomRecord; player: RoomRecord["players"][number] } {

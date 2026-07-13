@@ -1,5 +1,5 @@
 import type { CoreGame } from "@deal-room/game-core";
-import type { GameState, PublicPlayerState, Role } from "@deal-room/shared";
+import type { GameMode, GameState, PublicPlayerState, Role, SinglePlayerConfig } from "@deal-room/shared";
 
 export interface PlayerRecord {
   id: string;
@@ -17,6 +17,8 @@ export interface RoomRecord {
   createdAt: number;
   updatedAt: number;
   version: number;
+  mode: GameMode;
+  singlePlayerConfig: SinglePlayerConfig | null;
   players: PlayerRecord[];
   game: CoreGame | null;
   processedActionIds: Set<string>;
@@ -87,6 +89,8 @@ export function roomPublicState(room: RoomRecord, viewerId?: string): GameState 
   return {
     roomCode: room.code,
     version: room.version,
+    mode: room.mode,
+    singlePlayerConfig: room.singlePlayerConfig,
     phase,
     roundIndex: 0,
     casesToOpenThisRound: 0,
@@ -96,7 +100,10 @@ export function roomPublicState(room: RoomRecord, viewerId?: string): GameState 
     unopenedCaseNumbers: [],
     remainingPrizeValues: [],
     currentOffer: null,
+    currentBankerMessage: null,
     offerHistory: [],
+    rejectionCount: 0,
+    highestRejectedOfferRatio: 0,
     finalPayout: null,
     endingType: null,
     players: publicPlayers(room, viewerId)

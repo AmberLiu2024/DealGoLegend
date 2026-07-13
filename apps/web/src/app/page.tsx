@@ -36,7 +36,13 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const createForm = useForm<CreateForm>({
     resolver: zodResolver(createFormSchema),
-    defaultValues: { nickname: "", preferredRole: "contestant" }
+    defaultValues: {
+      nickname: "",
+      preferredRole: "contestant",
+      mode: "SINGLE_PLAYER",
+      bankerDifficulty: "normal",
+      bankerPersonality: "showman"
+    }
   });
   const joinForm = useForm<JoinForm>({
     resolver: zodResolver(joinFormSchema),
@@ -48,7 +54,10 @@ export default function HomePage() {
     const preferredRole = values.preferredRole === "none" ? undefined : values.preferredRole;
     const result = await emitAck<RoomAuthResult>(CLIENT_EVENTS.ROOM_CREATE, {
       nickname: values.nickname,
-      preferredRole
+      preferredRole,
+      mode: values.mode,
+      bankerDifficulty: values.bankerDifficulty,
+      bankerPersonality: values.bankerPersonality
     });
     if (!result.ok) {
       setError(result.error.message);
@@ -92,6 +101,13 @@ export default function HomePage() {
             <input {...createForm.register("nickname")} autoComplete="nickname" />
           </label>
           <label className="field">
+            模式
+            <select {...createForm.register("mode")}>
+              <option value="SINGLE_PLAYER">单人参赛者</option>
+              <option value="TWO_PLAYER">双人联机</option>
+            </select>
+          </label>
+          <label className="field">
             你的角色
             <select {...createForm.register("preferredRole")}>
               <option value="contestant">参赛者</option>
@@ -99,6 +115,27 @@ export default function HomePage() {
               <option value="none">稍后选择</option>
             </select>
           </label>
+          {createForm.watch("mode") === "SINGLE_PLAYER" ? (
+            <>
+              <label className="field">
+                电脑银行家难度
+                <select {...createForm.register("bankerDifficulty")}>
+                  <option value="easy">轻松</option>
+                  <option value="normal">普通</option>
+                  <option value="hard">困难</option>
+                  <option value="ruthless">冷酷</option>
+                </select>
+              </label>
+              <label className="field">
+                电脑银行家风格
+                <select {...createForm.register("bankerPersonality")}>
+                  <option value="rational">理性</option>
+                  <option value="showman">节目型</option>
+                  <option value="adaptive">自适应</option>
+                </select>
+              </label>
+            </>
+          ) : null}
           {createForm.formState.errors.nickname ? <span className="error">{createForm.formState.errors.nickname.message}</span> : null}
           <button className="btn primary row" type="submit" disabled={createForm.formState.isSubmitting}>
             <PlusCircle size={18} /> 创建

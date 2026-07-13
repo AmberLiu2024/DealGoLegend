@@ -6,7 +6,9 @@ import type {
   PublicCaseValue,
   PublicOpenedCase,
   PublicPlayerState,
-  Role
+  Role,
+  GameMode,
+  SinglePlayerConfig
 } from "@deal-room/shared";
 import { defaultGameConfig, validateGameConfig } from "./config.js";
 
@@ -72,7 +74,9 @@ export function createGame(
   roomCode: string,
   players: PublicPlayerState[],
   config: GameConfig = defaultGameConfig,
-  shuffledPrizeValues: Money[] = secureShuffle(config.prizeValues)
+  shuffledPrizeValues: Money[] = secureShuffle(config.prizeValues),
+  mode: GameMode = "TWO_PLAYER",
+  singlePlayerConfig: SinglePlayerConfig | null = null
 ): CoreGame {
   validateGameConfig(config);
   if (shuffledPrizeValues.length !== config.caseCount) {
@@ -93,6 +97,8 @@ export function createGame(
     publicState: {
       roomCode,
       version: 0,
+      mode,
+      singlePlayerConfig,
       phase: "CHOOSING_PERSONAL_CASE",
       roundIndex: 0,
       casesToOpenThisRound: config.casesPerRound[0] ?? 1,
@@ -102,7 +108,10 @@ export function createGame(
       unopenedCaseNumbers: caseNumbers,
       remainingPrizeValues: [...config.prizeValues].sort((a, b) => a - b),
       currentOffer: null,
+      currentBankerMessage: null,
       offerHistory: [],
+      rejectionCount: 0,
+      highestRejectedOfferRatio: 0,
       finalPayout: null,
       endingType: null,
       players
@@ -167,22 +176,37 @@ export function openCase(game: CoreGame, playerId: string, caseNumber: number, c
 export function submitOffer(game: CoreGame, playerId: string, amount: Money): CoreGame {
   assertPhase(game.publicState, "WAITING_FOR_BANKER_OFFER");
   assertRole(game.publicState.players, playerId, "banker");
+  return applyBankerOffer(game, amount);
+}
+
+function expectedValue(values: Money[]): number {
+  if (values.length === 0) return 0;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+export function applyBankerOffer(game: CoreGame, amount: Money, bankerMessage?: string): CoreGame {
+  assertPhase(game.publicState, "WAITING_FOR_BANKER_OFFER");
   if (!Number.isInteger(amount) || amount < 0) {
     error("报价必须是非负整数分");
   }
+  const expected = expectedValue(game.publicState.remainingPrizeValues);
+  const offerRatio = expected > 0 ? amount / expected : 0;
   return {
     privateState: game.privateState,
     publicState: {
       ...game.publicState,
       phase: "WAITING_FOR_CONTESTANT_DECISION",
       currentOffer: amount,
+      currentBankerMessage: bankerMessage ?? null,
       offerHistory: [
         ...game.publicState.offerHistory,
         {
           roundIndex: game.publicState.roundIndex,
           amount,
           remainingPrizeCount: game.publicState.remainingPrizeValues.length,
-          createdAt: Date.now()
+          createdAt: Date.now(),
+          offerRatio,
+          ...(bankerMessage ? { bankerMessage } : {})
         }
       ]
     }
@@ -214,6 +238,8 @@ export function rejectOffer(game: CoreGame, playerId: string, config: GameConfig
   assertPhase(game.publicState, "WAITING_FOR_CONTESTANT_DECISION");
   assertRole(game.publicState.players, playerId, "contestant");
   const personalCaseNumber = game.publicState.personalCaseNumber ?? error("尚未选择个人箱");
+  const currentOffer = game.publicState.currentOffer;
+  const rejectedOfferRatio = currentOffer === null ? 0 : currentOffer / Math.max(1, expectedValue(game.publicState.remainingPrizeValues));
   const nonPersonalUnopened = game.publicState.unopenedCaseNumbers.filter((entry) => entry !== personalCaseNumber);
   if (nonPersonalUnopened.length <= 1) {
     const personalCaseValue = game.privateState.caseValues[personalCaseNumber] ?? error("个人箱金额不存在");
@@ -232,6 +258,9 @@ export function rejectOffer(game: CoreGame, playerId: string, config: GameConfig
         unopenedCaseNumbers: [personalCaseNumber],
         remainingPrizeValues: [personalCaseValue],
         currentOffer: null,
+        currentBankerMessage: null,
+        rejectionCount: game.publicState.rejectionCount + 1,
+        highestRejectedOfferRatio: Math.max(game.publicState.highestRejectedOfferRatio, rejectedOfferRatio),
         finalPayout: personalCaseValue,
         endingType: "CASE_VALUE",
         personalCaseValue,
@@ -248,7 +277,21 @@ export function rejectOffer(game: CoreGame, playerId: string, config: GameConfig
       roundIndex,
       casesOpenedThisRound: 0,
       casesToOpenThisRound: roundTarget(config, roundIndex, nonPersonalUnopened.length),
-      currentOffer: null
+      currentOffer: null,
+      currentBankerMessage: null,
+      rejectionCount: game.publicState.rejectionCount + 1,
+      highestRejectedOfferRatio: Math.max(game.publicState.highestRejectedOfferRatio, rejectedOfferRatio)
     }
   };
 }
+
+export { calculateBankerOffer, roundBankerOfferCents } from "./banker/calculateBankerOffer.js";
+export type {
+  BankerDifficulty,
+  BankerMessageType,
+  BankerOfferAnalysis,
+  BankerOfferInput,
+  BankerOfferResult,
+  BankerPersonality,
+  PublicBankerState
+} from "./banker/bankerTypes.js";
