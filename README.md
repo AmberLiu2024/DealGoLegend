@@ -9,6 +9,35 @@ Requirements:
 - Node.js 22+
 - pnpm 9+ or Corepack
 
+Check your computer:
+
+```bash
+node -v
+corepack --version
+pnpm -v
+```
+
+Expected:
+
+- `node -v` should print `v22.x` or newer.
+- `corepack --version` should print a version number.
+- `pnpm -v` should print `9.x` or newer. If this command is missing, use Corepack below.
+
+Install or enable missing tools:
+
+```bash
+# If Node.js is missing, install Node.js 22 LTS from:
+# https://nodejs.org/
+
+# Then enable pnpm through Corepack:
+corepack enable
+corepack prepare pnpm@9.15.4 --activate
+
+# Check again:
+node -v
+pnpm -v
+```
+
 Run locally:
 
 ```bash
