@@ -9,6 +9,8 @@ import {
   caseActionSchema,
   createRoomSchema,
   joinRoomSchema,
+  negotiationRequestSchema,
+  negotiationResponseSchema,
   offerSchema,
   readySchema,
   reconnectSchema,
@@ -156,6 +158,14 @@ export function createServer() {
 
     socket.on(CLIENT_EVENTS.REJECT_OFFER, (input: unknown, ack?: Ack<GameState>) => {
       handle(socket, actionSchema, ack, input, (data) => service.rejectOffer(socket.id, data.actionId));
+    });
+
+    socket.on(CLIENT_EVENTS.REQUEST_NEGOTIATION, (input: unknown, ack?: Ack<GameState>) => {
+      handle(socket, negotiationRequestSchema, ack, input, (data) => service.requestNegotiation(socket.id, data.actionId, data.amount));
+    });
+
+    socket.on(CLIENT_EVENTS.RESPOND_NEGOTIATION, (input: unknown, ack?: Ack<GameState>) => {
+      handle(socket, negotiationResponseSchema, ack, input, (data) => service.respondToNegotiation(socket.id, data.actionId, data.accepted));
     });
 
     socket.on(CLIENT_EVENTS.REQUEST_REMATCH, (input: unknown, ack?: Ack<GameState>) => {

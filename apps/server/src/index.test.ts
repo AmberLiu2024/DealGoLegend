@@ -90,6 +90,16 @@ describe("socket server", () => {
 
     const offer = await emitAck<GameState>(joiner, CLIENT_EVENTS.SUBMIT_OFFER, { actionId: actionId("offer"), amount: 50_000 });
     expect(offer.ok && offer.data.phase).toBe("WAITING_FOR_CONTESTANT_DECISION");
+    const negotiation = await emitAck<GameState>(creator, CLIENT_EVENTS.REQUEST_NEGOTIATION, {
+      actionId: actionId("negotiation"),
+      amount: 60_000
+    });
+    expect(negotiation.ok && negotiation.data.phase).toBe("WAITING_FOR_BANKER_NEGOTIATION_RESPONSE");
+    const negotiationAccepted = await emitAck<GameState>(joiner, CLIENT_EVENTS.RESPOND_NEGOTIATION, {
+      actionId: actionId("negotiation-accept"),
+      accepted: true
+    });
+    expect(negotiationAccepted.ok && negotiationAccepted.data.currentOffer).toBe(60_000);
     const reject = await emitAck<GameState>(creator, CLIENT_EVENTS.REJECT_OFFER, { actionId: actionId("reject") });
     expect(reject.ok && reject.data.phase).toBe("OPENING_CASES");
 
@@ -157,6 +167,19 @@ describe("socket server", () => {
     expect(last?.currentBankerMessage).toEqual(expect.any(String));
     expect(last?.offerHistory).toHaveLength(1);
     expect(JSON.stringify(last)).not.toContain("caseValues");
+
+    const requestedAmount = (last?.currentOffer ?? 0) + 100;
+    const negotiation = await emitAck<GameState>(player, CLIENT_EVENTS.REQUEST_NEGOTIATION, {
+      actionId: actionId("solo-negotiation"),
+      amount: requestedAmount
+    });
+    expect(negotiation.ok).toBe(true);
+    if (negotiation.ok) {
+      expect(negotiation.data.negotiationUsed).toBe(true);
+      expect(negotiation.data.pendingNegotiation).toBeNull();
+      expect(negotiation.data.negotiationHistory).toHaveLength(1);
+      expect(negotiation.data.phase).not.toBe("WAITING_FOR_BANKER_NEGOTIATION_RESPONSE");
+    }
 
     const manualOffer = await emitAck<GameState>(player, CLIENT_EVENTS.SUBMIT_OFFER, { actionId: actionId("solo-manual-offer"), amount: 100 });
     expect(manualOffer.ok).toBe(false);

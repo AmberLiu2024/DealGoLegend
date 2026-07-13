@@ -9,7 +9,7 @@ import { actionId, emitAck, getSocket } from "@/lib/socket";
 import { loadSession } from "@/lib/session";
 import { RulesDialog } from "@/components/RulesDialog";
 
-const activePhases = new Set(["CHOOSING_PERSONAL_CASE", "OPENING_CASES", "WAITING_FOR_BANKER_OFFER", "WAITING_FOR_CONTESTANT_DECISION", "FINAL_REVEAL", "GAME_OVER"]);
+const activePhases = new Set(["CHOOSING_PERSONAL_CASE", "OPENING_CASES", "WAITING_FOR_BANKER_OFFER", "WAITING_FOR_CONTESTANT_DECISION", "WAITING_FOR_BANKER_NEGOTIATION_RESPONSE", "FINAL_REVEAL", "GAME_OVER"]);
 
 export default function RoomPage() {
   const params = useParams<{ roomCode: string }>();

@@ -70,6 +70,13 @@ export const offerSchema = z.object({
     .max(MAX_OFFER_CENTS, "报价超过系统上限")
 });
 
+export const negotiationRequestSchema = offerSchema;
+
+export const negotiationResponseSchema = z.object({
+  actionId: actionIdSchema,
+  accepted: z.boolean()
+});
+
 export const rematchSchema = z.object({
   actionId: actionIdSchema,
   mode: z.enum(["keep", "swap", "random"])
@@ -83,4 +90,6 @@ export type ReadyInput = z.infer<typeof readySchema>;
 export type ActionInput = z.infer<typeof actionSchema>;
 export type CaseActionInput = z.infer<typeof caseActionSchema>;
 export type OfferInput = z.infer<typeof offerSchema>;
+export type NegotiationRequestInput = z.infer<typeof negotiationRequestSchema>;
+export type NegotiationResponseInput = z.infer<typeof negotiationResponseSchema>;
 export type RematchInput = z.infer<typeof rematchSchema>;

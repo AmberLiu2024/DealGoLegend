@@ -22,6 +22,7 @@ export type GamePhase =
   | "OPENING_CASES"
   | "WAITING_FOR_BANKER_OFFER"
   | "WAITING_FOR_CONTESTANT_DECISION"
+  | "WAITING_FOR_BANKER_NEGOTIATION_RESPONSE"
   | "FINAL_REVEAL"
   | "GAME_OVER";
 
@@ -54,7 +55,19 @@ export interface OfferRecord {
   remainingPrizeCount: number;
   createdAt: number;
   offerRatio: number;
+  kind?: "BANKER" | "NEGOTIATED";
   bankerMessage?: string;
+}
+
+export interface PendingNegotiation {
+  originalOffer: Money;
+  requestedAmount: Money;
+  requestedAt: number;
+}
+
+export interface NegotiationRecord extends PendingNegotiation {
+  result: "ACCEPTED" | "REJECTED";
+  resolvedAt: number;
 }
 
 export interface PublicCaseValue {
@@ -113,6 +126,9 @@ export interface GameState {
   currentOffer: Money | null;
   currentBankerMessage: string | null;
   offerHistory: OfferRecord[];
+  negotiationUsed: boolean;
+  pendingNegotiation: PendingNegotiation | null;
+  negotiationHistory: NegotiationRecord[];
   rejectionCount: number;
   highestRejectedOfferRatio: number;
   finalPayout: Money | null;
@@ -146,6 +162,8 @@ export const CLIENT_EVENTS = {
   SUBMIT_OFFER: "game:submit-offer",
   ACCEPT_OFFER: "game:accept-offer",
   REJECT_OFFER: "game:reject-offer",
+  REQUEST_NEGOTIATION: "game:request-negotiation",
+  RESPOND_NEGOTIATION: "game:respond-negotiation",
   REQUEST_REMATCH: "game:request-rematch"
 } as const;
 

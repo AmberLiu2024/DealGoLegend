@@ -2,12 +2,15 @@ import { randomBytes, randomInt } from "node:crypto";
 import {
   acceptOffer,
   applyBankerOffer,
+  applyNegotiationResponse,
   calculateBankerOffer,
   choosePersonalCase,
   createGame,
   defaultGameConfig,
   openCase,
   rejectOffer,
+  requestNegotiation as requestOfferNegotiation,
+  respondToNegotiation as respondToOfferNegotiation,
   submitOffer
 } from "@deal-go-legend/game-core";
 import type { BankerDifficulty, BankerPersonality, GameError, GameMode, GameState, Money, PublicPlayerState, Role, RoundPlayerScore, RoundRecord } from "@deal-go-legend/shared";
@@ -309,6 +312,18 @@ export class RoomService {
     return this.applyGameAction(socketId, actionId, (game, playerId) => rejectOffer(game, playerId, defaultGameConfig));
   }
 
+  requestNegotiation(socketId: string, actionId: string, amount: number): { room: RoomRecord; state: GameState } {
+    return this.applyGameAction(socketId, actionId, (game, playerId) => requestOfferNegotiation(game, playerId, amount));
+  }
+
+  respondToNegotiation(socketId: string, actionId: string, accepted: boolean): { room: RoomRecord; state: GameState } {
+    const { room } = this.requirePlayer(socketId);
+    if (room.mode === "SINGLE_PLAYER") fail("INVALID_MODE", "单人模式由电脑银行家自动回应讨价还价");
+    return this.applyGameAction(socketId, actionId, (game, playerId) =>
+      respondToOfferNegotiation(game, playerId, accepted, defaultGameConfig)
+    );
+  }
+
   rematch(socketId: string, actionId: string, _mode: "keep" | "swap" | "random"): { room: RoomRecord; state: GameState } {
     const { room, player } = this.requirePlayer(socketId);
     this.ensureAction(room, actionId);
@@ -376,6 +391,7 @@ export class RoomService {
     if (!room.game) fail("GAME_NOT_STARTED", "游戏尚未开始");
     room.game = action(room.game, player.id);
     this.applyComputerOfferIfNeeded(room);
+    this.applyComputerNegotiationIfNeeded(room);
     this.recordCompletedGameIfNeeded(room);
     touch(room);
     return { room, state: roomPublicState(room, player.id) };
@@ -486,6 +502,37 @@ export class RoomService {
       rng: () => this.secureRng()
     });
     room.game = applyBankerOffer(room.game, offer.offerCents, offer.message);
+  }
+
+  private applyComputerNegotiationIfNeeded(room: RoomRecord): void {
+    if (
+      room.mode !== "SINGLE_PLAYER" ||
+      !room.game ||
+      room.game.publicState.phase !== "WAITING_FOR_BANKER_NEGOTIATION_RESPONSE" ||
+      !room.game.publicState.pendingNegotiation
+    ) {
+      return;
+    }
+    const difficulty = room.singlePlayerConfig?.bankerDifficulty ?? "normal";
+    const personality = room.singlePlayerConfig?.bankerPersonality ?? "showman";
+    const increaseLimits: Record<BankerDifficulty, number> = {
+      easy: 1.35,
+      normal: 1.22,
+      hard: 1.12,
+      ruthless: 1.05
+    };
+    const personalityAdjustment: Record<BankerPersonality, number> = {
+      rational: 0,
+      showman: 0.03,
+      adaptive: Math.min(0.04, room.game.publicState.rejectionCount * 0.01)
+    };
+    const pending = room.game.publicState.pendingNegotiation;
+    const remaining = room.game.publicState.remainingPrizeValues;
+    const expected = remaining.length > 0 ? remaining.reduce((sum, value) => sum + value, 0) / remaining.length : 0;
+    const maximumAccepted = Math.floor(
+      Math.min(expected, pending.originalOffer * (increaseLimits[difficulty] + personalityAdjustment[personality]))
+    );
+    room.game = applyNegotiationResponse(room.game, pending.requestedAmount <= maximumAccepted, defaultGameConfig);
   }
 
   private requirePlayer(socketId: string): { room: RoomRecord; player: RoomRecord["players"][number] } {
