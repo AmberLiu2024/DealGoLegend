@@ -135,7 +135,7 @@ Two-player:
 8. The banker submits an offer.
 9. The contestant chooses Deal or No Deal.
 10. The game ends when the contestant accepts an offer or rejects the final offer and keeps the personal case value.
-11. After a round ends, both players can ready for a rematch. Once both are ready, roles are randomized and a new round starts automatically.
+11. After a round ends, both players can ready for a rematch. Once both are ready, roles alternate: the previous contestant becomes banker, the previous banker becomes contestant, and a new round starts automatically.
 
 Scoring:
 
@@ -186,7 +186,7 @@ NEXT_PUBLIC_SOCKET_URL=http://localhost:4000
 - Computer banker offers in single-player mode
 - Deal / No Deal decisions
 - Full game settlement and case reveal
-- Rematch with keep, swap, or random roles
+- Rematch with automatic role alternation between rounds
 - Refresh/reconnect using a local player token
 - Server-authoritative hidden case values
 - Structured shared Socket event names and Zod validation

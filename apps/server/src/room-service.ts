@@ -309,7 +309,7 @@ export class RoomService {
     return this.applyGameAction(socketId, actionId, (game, playerId) => rejectOffer(game, playerId, defaultGameConfig));
   }
 
-  rematch(socketId: string, actionId: string, mode: "keep" | "swap" | "random"): { room: RoomRecord; state: GameState } {
+  rematch(socketId: string, actionId: string, _mode: "keep" | "swap" | "random"): { room: RoomRecord; state: GameState } {
     const { room, player } = this.requirePlayer(socketId);
     this.ensureAction(room, actionId);
     if (!room.game || room.game.publicState.phase !== "GAME_OVER") fail("NOT_GAME_OVER", "本局尚未结束");
@@ -322,14 +322,19 @@ export class RoomService {
       return { room, state: roomPublicState(room, player.id) };
     }
     if (room.mode === "TWO_PLAYER" && room.players.length === 2) {
-      const firstContestant = randomInt(2) === 0;
       const first = room.players[0] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
       const second = room.players[1] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
-      const firstWouldRepeat = firstContestant && previousContestantId === first.id;
-      const secondWouldRepeat = !firstContestant && previousContestantId === second.id;
-      const useFirstContestant = firstWouldRepeat || secondWouldRepeat ? !firstContestant : firstContestant;
-      first.role = useFirstContestant ? "contestant" : "banker";
-      second.role = useFirstContestant ? "banker" : "contestant";
+      if (previousContestantId === first.id) {
+        first.role = "banker";
+        second.role = "contestant";
+      } else if (previousContestantId === second.id) {
+        first.role = "contestant";
+        second.role = "banker";
+      } else {
+        const firstRole = first.role;
+        first.role = firstRole === "contestant" ? "banker" : "contestant";
+        second.role = first.role === "contestant" ? "banker" : "contestant";
+      }
     }
     if (room.mode === "SINGLE_PLAYER") {
       const first = room.players[0] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");

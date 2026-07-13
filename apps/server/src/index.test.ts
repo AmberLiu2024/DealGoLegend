@@ -163,7 +163,7 @@ describe("socket server", () => {
     player.disconnect();
   });
 
-  it("records round scores and starts a random-role rematch after both players are ready", async () => {
+  it("records round scores and alternates roles after both players are ready", async () => {
     const contestant = Client(url);
     const banker = Client(url);
     const created = await emitAck<AuthResult>(contestant, CLIENT_EVENTS.ROOM_CREATE, {
@@ -209,6 +209,7 @@ describe("socket server", () => {
     if (secondReady.ok) {
       expect(secondReady.data.players.map((player) => player.role).sort()).toEqual(["banker", "contestant"]);
       expect(secondReady.data.players.find((player) => player.role === "contestant")?.id).not.toBe(previousContestantId);
+      expect(secondReady.data.players.find((player) => player.id === previousContestantId)?.role).toBe("banker");
       expect(secondReady.data.series.roundRecords).toHaveLength(1);
     }
 

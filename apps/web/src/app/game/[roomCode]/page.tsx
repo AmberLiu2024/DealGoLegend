@@ -296,7 +296,7 @@ function GameOver({ state, onRematch }: { state: GameState; onRematch: (mode: "k
         </div>
       </details>
       <div className="row">
-        <button className="btn primary row" disabled={state.series.seriesOver} onClick={() => onRematch("random")}><RefreshCcw size={18} /> 准备随机重开</button>
+        <button className="btn primary row" disabled={state.series.seriesOver} onClick={() => onRematch("random")}><RefreshCcw size={18} /> 准备轮换重开</button>
       </div>
     </div>
   );
