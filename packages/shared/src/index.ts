@@ -59,6 +59,13 @@ export interface OfferRecord {
   bankerMessage?: string;
 }
 
+export interface RoomRules {
+  prizeValues: Money[];
+  casesPerRound: number[];
+  negotiationLimit: number;
+  autoSwapRoles: boolean;
+}
+
 export interface PendingNegotiation {
   originalOffer: Money;
   requestedAmount: Money;
@@ -115,6 +122,7 @@ export interface GameState {
   version: number;
   mode: GameMode;
   singlePlayerConfig: SinglePlayerConfig | null;
+  rules: RoomRules;
   phase: GamePhase;
   roundIndex: number;
   casesToOpenThisRound: number;
@@ -126,7 +134,7 @@ export interface GameState {
   currentOffer: Money | null;
   currentBankerMessage: string | null;
   offerHistory: OfferRecord[];
-  negotiationUsed: boolean;
+  negotiationsUsed: number;
   pendingNegotiation: PendingNegotiation | null;
   negotiationHistory: NegotiationRecord[];
   rejectionCount: number;
@@ -146,6 +154,8 @@ export interface GameConfig {
   currency: "USD" | "CNY";
   roomExpirationMinutes: number;
   reconnectGracePeriodSeconds: number;
+  negotiationLimit: number;
+  autoSwapRoles: boolean;
 }
 
 export const CLIENT_EVENTS = {

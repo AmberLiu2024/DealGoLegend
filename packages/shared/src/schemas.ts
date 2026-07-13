@@ -20,13 +20,31 @@ export const roomCodeSchema = z
 
 export const actionIdSchema = z.string().min(8).max(80);
 
+export const roomRulesSchema = z
+  .object({
+    prizeValues: z.array(z.number().int().min(0).max(MAX_OFFER_CENTS)).min(6).max(50),
+    casesPerRound: z.array(z.number().int().positive()).min(1).max(48),
+    negotiationLimit: z.number().int().min(0).max(5),
+    autoSwapRoles: z.boolean()
+  })
+  .superRefine((rules, context) => {
+    if (new Set(rules.prizeValues).size !== rules.prizeValues.length) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["prizeValues"], message: "箱子金额不能重复" });
+    }
+    const totalOpened = rules.casesPerRound.reduce((sum, count) => sum + count, 0);
+    if (totalOpened > rules.prizeValues.length - 2) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["casesPerRound"], message: "每轮开箱总数必须至少保留两个箱子" });
+    }
+  });
+
 export const createRoomSchema = z.object({
   nickname: nicknameSchema,
   preferredRole: roleSchema.optional(),
   mode: gameModeSchema.default("TWO_PLAYER"),
   bankerDifficulty: bankerDifficultySchema.default("normal"),
   bankerPersonality: bankerPersonalitySchema.default("showman"),
-  targetScoreDiff: z.number().int().positive().max(MAX_OFFER_CENTS).optional()
+  targetScoreDiff: z.number().int().positive().max(MAX_OFFER_CENTS).optional(),
+  rules: roomRulesSchema.optional()
 });
 
 export const joinRoomSchema = z.object({

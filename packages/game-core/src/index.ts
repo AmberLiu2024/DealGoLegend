@@ -100,6 +100,12 @@ export function createGame(
       version: 0,
       mode,
       singlePlayerConfig,
+      rules: {
+        prizeValues: [...config.prizeValues],
+        casesPerRound: [...config.casesPerRound],
+        negotiationLimit: config.negotiationLimit,
+        autoSwapRoles: config.autoSwapRoles
+      },
       phase: "CHOOSING_PERSONAL_CASE",
       roundIndex: 0,
       casesToOpenThisRound: config.casesPerRound[0] ?? 1,
@@ -111,7 +117,7 @@ export function createGame(
       currentOffer: null,
       currentBankerMessage: null,
       offerHistory: [],
-      negotiationUsed: false,
+      negotiationsUsed: 0,
       pendingNegotiation: null,
       negotiationHistory: [],
       rejectionCount: 0,
@@ -316,8 +322,8 @@ export function requestNegotiation(game: CoreGame, playerId: string, requestedAm
   if (currentOffer === null) {
     error("当前没有可讨价还价的报价");
   }
-  if (game.publicState.negotiationUsed) {
-    error("本局讨价还价机会已经使用");
+  if (game.publicState.negotiationsUsed >= game.publicState.rules.negotiationLimit) {
+    error("本局讨价还价机会已经用完");
   }
   if (!Number.isSafeInteger(requestedAmount) || requestedAmount < 0 || requestedAmount > MAX_OFFER_CENTS) {
     error("讨价还价金额无效");
@@ -330,7 +336,7 @@ export function requestNegotiation(game: CoreGame, playerId: string, requestedAm
     publicState: {
       ...game.publicState,
       phase: "WAITING_FOR_BANKER_NEGOTIATION_RESPONSE",
-      negotiationUsed: true,
+      negotiationsUsed: game.publicState.negotiationsUsed + 1,
       pendingNegotiation: {
         originalOffer: currentOffer,
         requestedAmount,

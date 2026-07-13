@@ -99,7 +99,7 @@ describe("game-core", () => {
   it("lets the contestant request a higher amount once and lets the banker accept it", () => {
     let game = requestNegotiation(firstOfferGame(), "p1", 25_000);
     expect(game.publicState.phase).toBe("WAITING_FOR_BANKER_NEGOTIATION_RESPONSE");
-    expect(game.publicState.negotiationUsed).toBe(true);
+    expect(game.publicState.negotiationsUsed).toBe(1);
     expect(game.publicState.pendingNegotiation?.requestedAmount).toBe(25_000);
 
     game = respondToNegotiation(game, "p2", true);
@@ -107,7 +107,7 @@ describe("game-core", () => {
     expect(game.publicState.currentOffer).toBe(25_000);
     expect(game.publicState.offerHistory.at(-1)?.kind).toBe("NEGOTIATED");
     expect(game.publicState.negotiationHistory.at(-1)?.result).toBe("ACCEPTED");
-    expect(() => requestNegotiation(game, "p1", 30_000)).toThrow("机会已经使用");
+    expect(() => requestNegotiation(game, "p1", 30_000)).toThrow("机会已经用完");
   });
 
   it("requires a higher amount and only the banker can respond", () => {

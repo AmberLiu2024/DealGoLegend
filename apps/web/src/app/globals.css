@@ -110,6 +110,7 @@ select {
 
 .field input,
 .field select,
+.field textarea,
 .offer-input {
   width: 100%;
   min-height: 42px;
@@ -118,6 +119,26 @@ select {
   padding: 8px 10px;
   background: #0e1117;
   color: var(--text);
+}
+
+.field textarea {
+  resize: vertical;
+  min-height: 96px;
+}
+
+.custom-rules {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.custom-rules summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.custom-rules-fields {
+  margin-top: 14px;
 }
 
 .btn {
