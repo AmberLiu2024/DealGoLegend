@@ -122,7 +122,7 @@ The app will automatically list those files and play them in a loop through the 
 2. Pick the computer banker difficulty and personality.
 3. Ready up and start.
 4. You play as the contestant; the computer banker automatically makes offers after each round.
-5. Once per game, after an offer, you may enter a higher amount and ask the computer banker to accept it. If it refuses, the current offer is lost and play immediately continues.
+5. After an offer, you may use the configured negotiation chance to ask for a higher amount. If the computer banker refuses, the current offer is lost and play immediately continues.
 
 👥 Two-player:
 
@@ -134,11 +134,18 @@ The app will automatically list those files and play them in a loop through the 
 6. The contestant chooses a personal case.
 7. The contestant opens cases each round.
 8. The banker submits an offer.
-9. Once per game, the contestant may enter a higher amount and request a negotiation.
+9. The contestant may enter a higher amount and request a negotiation while negotiation chances remain.
 10. If the banker accepts, the requested amount becomes the current offer. If the banker refuses, the current offer is lost and the contestant must continue opening cases.
 11. The contestant chooses Deal or No Deal after any accepted or unnegotiated offer.
 12. The game ends when the contestant accepts an offer or rejects the final offer and keeps the personal case value.
 13. After a round ends, both players can ready for a rematch. Once both are ready, roles alternate: the previous contestant becomes banker, the previous banker becomes contestant, and a new round starts automatically.
+
+🧩 Custom rules:
+
+- When creating a room, choose `自定义` to edit the prize list, cases opened per round, negotiation count, and whether two-player rematches swap roles.
+- Prize values can be separated by commas or spaces. Use ordinary money amounts such as `1000` or `0.01`; the app stores them as integer cents.
+- The round-opening schedule must leave at least two unopened cases for the final offer.
+- If negotiation is disabled or the negotiation count reaches zero, the contestant can only Deal or No Deal after banker offers.
 
 🏆 Scoring:
 
