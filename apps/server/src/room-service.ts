@@ -95,6 +95,14 @@ function playerTotal(seriesScores: RoundPlayerScore[], playerId: string): Money 
   return seriesScores.find((score) => score.playerId === playerId)?.totalScoreAfterRound ?? 0;
 }
 
+function roundScores(endingType: "DEAL" | "CASE_VALUE", bankerOffer: Money, personalCaseValue: Money): { contestantScore: Money; bankerScore: Money } {
+  const contestantProfit = endingType === "DEAL" ? bankerOffer - personalCaseValue : personalCaseValue - bankerOffer;
+  return {
+    contestantScore: Math.max(0, contestantProfit),
+    bankerScore: Math.max(0, -contestantProfit)
+  };
+}
+
 export class RoomService {
   constructor(private readonly store: RoomStore) {}
 
@@ -377,8 +385,7 @@ export class RoomService {
     const bankerPlayerId = banker?.id ?? "computer-banker";
     const bankerNickname = banker?.nickname ?? "电脑银行家";
     const bankerOffer = state.endingType === "DEAL" ? state.finalPayout ?? 0 : state.offerHistory[state.offerHistory.length - 1]?.amount ?? 0;
-    const contestantScore = bankerOffer - state.personalCaseValue;
-    const bankerScore = state.personalCaseValue - bankerOffer;
+    const { contestantScore, bankerScore } = roundScores(state.endingType, bankerOffer, state.personalCaseValue);
     const previousScores = room.series.totalScores;
     const contestantTotal = playerTotal(previousScores, contestant.id) + contestantScore;
     const bankerTotal = playerTotal(previousScores, bankerPlayerId) + bankerScore;

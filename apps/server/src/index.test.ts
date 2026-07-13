@@ -196,8 +196,9 @@ describe("socket server", () => {
     expect(record).toBeDefined();
     if (!record) return;
     expect(record.bankerOffer).toBe(50_000);
-    expect(record.contestantScore).toBe(record.bankerOffer - record.personalCaseValue);
-    expect(record.bankerScore).toBe(record.personalCaseValue - record.bankerOffer);
+    const contestantProfit = record.bankerOffer - record.personalCaseValue;
+    expect(record.contestantScore).toBe(Math.max(0, contestantProfit));
+    expect(record.bankerScore).toBe(Math.max(0, -contestantProfit));
     expect(record.roundScoreDiff).toBe(record.contestantScore - record.bankerScore);
 
     const firstReady = await emitAck<GameState>(contestant, CLIENT_EVENTS.REQUEST_REMATCH, { actionId: actionId("rematch-a"), mode: "random" });
@@ -208,6 +209,61 @@ describe("socket server", () => {
       expect(secondReady.data.players.map((player) => player.role).sort()).toEqual(["banker", "contestant"]);
       expect(secondReady.data.series.roundRecords).toHaveLength(1);
     }
+
+    contestant.disconnect();
+    banker.disconnect();
+  });
+
+  it("scores final no-deal rounds from final payout minus the last banker offer", async () => {
+    const contestant = Client(url);
+    const banker = Client(url);
+    const created = await emitAck<AuthResult>(contestant, CLIENT_EVENTS.ROOM_CREATE, {
+      nickname: "Finalist",
+      preferredRole: "contestant"
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const joined = await emitAck<AuthResult>(banker, CLIENT_EVENTS.ROOM_JOIN, {
+      roomCode: created.data.roomCode,
+      nickname: "Banker",
+      preferredRole: "banker"
+    });
+    expect(joined.ok).toBe(true);
+
+    await emitAck<GameState>(contestant, CLIENT_EVENTS.PLAYER_READY, { actionId: actionId("final-ready-a"), ready: true });
+    await emitAck<GameState>(banker, CLIENT_EVENTS.PLAYER_READY, { actionId: actionId("final-ready-b"), ready: true });
+    await emitAck<GameState>(contestant, CLIENT_EVENTS.GAME_START, { actionId: actionId("final-start") });
+    await emitAck<GameState>(contestant, CLIENT_EVENTS.CHOOSE_PERSONAL_CASE, { actionId: actionId("final-personal"), caseNumber: 1 });
+
+    let nextCase = 2;
+    let state: GameState | null = null;
+    while (true) {
+      while (!state || state.phase === "OPENING_CASES") {
+        const opened = await emitAck<GameState>(contestant, CLIENT_EVENTS.OPEN_CASE, { actionId: actionId(`final-open-${nextCase}`), caseNumber: nextCase });
+        expect(opened.ok).toBe(true);
+        if (!opened.ok) return;
+        state = opened.data;
+        nextCase += 1;
+      }
+      expect(state.phase).toBe("WAITING_FOR_BANKER_OFFER");
+      const offer = await emitAck<GameState>(banker, CLIENT_EVENTS.SUBMIT_OFFER, { actionId: actionId(`final-offer-${nextCase}`), amount: 50_000 });
+      expect(offer.ok).toBe(true);
+      if (!offer.ok) return;
+      const rejected = await emitAck<GameState>(contestant, CLIENT_EVENTS.REJECT_OFFER, { actionId: actionId(`final-reject-${nextCase}`) });
+      expect(rejected.ok).toBe(true);
+      if (!rejected.ok) return;
+      state = rejected.data;
+      if (state.phase === "GAME_OVER") break;
+    }
+
+    const record = state.series.roundRecords[0];
+    expect(record).toBeDefined();
+    if (!record) return;
+    const contestantProfit = record.personalCaseValue - record.bankerOffer;
+    expect(record.endingType).toBe("CASE_VALUE");
+    expect(record.contestantScore).toBe(Math.max(0, contestantProfit));
+    expect(record.bankerScore).toBe(Math.max(0, -contestantProfit));
+    expect(record.contestantScore === 0 || record.bankerScore === 0).toBe(true);
 
     contestant.disconnect();
     banker.disconnect();
