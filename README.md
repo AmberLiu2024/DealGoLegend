@@ -53,6 +53,16 @@ Open:
 
 To play, open `http://localhost:3000` in two different browsers or one normal window plus one private window.
 
+## Background Music
+
+Put `.mp3` files in:
+
+```text
+apps/web/public/audio/
+```
+
+The app will automatically list those files and play them in a loop through the bottom-right music controller. MP3 files are ignored by Git by default, so only add music you have permission to redistribute if you plan to publish audio with the repository.
+
 ## How To Play
 
 1. Player A creates a room and shares the 6-character room code.

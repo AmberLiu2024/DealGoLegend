@@ -7,3 +7,5 @@ coverage
 *.tsbuildinfo
 .agents
 AGENT.md
+apps/web/public/audio/*
+!apps/web/public/audio/.gitkeep
