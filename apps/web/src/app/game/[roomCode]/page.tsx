@@ -3,11 +3,12 @@
 import { HandCoins, Home, RefreshCcw } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type Money } from "@deal-room/shared";
 import { actionId, emitAck, getSocket } from "@/lib/socket";
 import { formatMoney, parseMoneyToCents, stats } from "@/lib/money";
 import { loadSession } from "@/lib/session";
+import { playCaseOpenSound } from "@/lib/sound-effects";
 
 const allPrizes: Money[] = [
   1, 100, 500, 1000, 2500, 5000, 7500, 10000, 20000, 30000, 40000, 50000, 75000,
@@ -22,10 +23,26 @@ export default function GamePage() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [offer, setOffer] = useState("");
+  const latestVersionRef = useRef(0);
+  const openedCountRef = useRef<number | null>(null);
   const me = useMemo(() => state?.players.find((player) => player.isYou), [state]);
   const myRole = me?.role ?? null;
   const openedValues = useMemo(() => new Set(state?.openedCases.map((entry) => entry.value) ?? []), [state]);
   const remainingStats = stats(state?.remainingPrizeValues ?? []);
+
+  function applyState(next: GameState) {
+    if (next.version < latestVersionRef.current) return;
+    latestVersionRef.current = next.version;
+
+    const previousOpenedCount = openedCountRef.current;
+    if (previousOpenedCount !== null && next.openedCases.length > previousOpenedCount) {
+      for (const openedCase of next.openedCases.slice(previousOpenedCount)) {
+        playCaseOpenSound(openedCase.value);
+      }
+    }
+    openedCountRef.current = next.openedCases.length;
+    setState(next);
+  }
 
   useEffect(() => {
     const session = loadSession(roomCode);
@@ -34,18 +51,15 @@ export default function GamePage() {
       return;
     }
     const socket = getSocket();
-    const onState = (next: GameState) => {
-      setState((current) => (!current || next.version >= current.version ? next : current));
-    };
-    socket.on(SERVER_EVENTS.GAME_STATE, onState);
-    socket.on(SERVER_EVENTS.ROOM_STATE, onState);
+    socket.on(SERVER_EVENTS.GAME_STATE, applyState);
+    socket.on(SERVER_EVENTS.ROOM_STATE, applyState);
     emitAck<GameState>(CLIENT_EVENTS.ROOM_RECONNECT, session).then((result) => {
-      if (result.ok) onState(result.data);
+      if (result.ok) applyState(result.data);
       else setError(result.error.message);
     });
     return () => {
-      socket.off(SERVER_EVENTS.GAME_STATE, onState);
-      socket.off(SERVER_EVENTS.ROOM_STATE, onState);
+      socket.off(SERVER_EVENTS.GAME_STATE, applyState);
+      socket.off(SERVER_EVENTS.ROOM_STATE, applyState);
     };
   }, [roomCode]);
 
@@ -54,7 +68,7 @@ export default function GamePage() {
     setError(null);
     const result = await emitAck<GameState>(eventName, payload);
     setPending(false);
-    if (result.ok) setState(result.data);
+    if (result.ok) applyState(result.data);
     else setError(result.error.message);
   }
 
