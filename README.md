@@ -53,6 +53,57 @@ Open:
 
 To play, open `http://localhost:3000` in two different browsers or one normal window plus one private window.
 
+## Play Over Tailscale
+
+Use this when two players are not on the same LAN. The host computer runs the game server, and the other player connects through the host's Tailscale IP.
+
+Host setup:
+
+1. Install Tailscale: https://tailscale.com/download
+2. Log in to Tailscale.
+3. Invite the other player to your Tailnet from the Tailscale admin console.
+4. Find the host's Tailscale IP:
+
+```bash
+tailscale ip -4
+```
+
+Example result:
+
+```text
+100.101.102.103
+```
+
+5. Start the game using that IP:
+
+```powershell
+$env:NEXT_PUBLIC_SOCKET_URL="http://100.101.102.103:4000"
+$env:WEB_ORIGIN="http://100.101.102.103:3000"
+corepack pnpm dev
+```
+
+Replace `100.101.102.103` with the host's actual Tailscale IP.
+
+Other player setup:
+
+1. Install Tailscale.
+2. Accept the host's Tailnet invite.
+3. Log in to Tailscale and make sure it says connected.
+4. Open the host's web address:
+
+```text
+http://100.101.102.103:3000
+```
+
+Both players should use the same host URL, not their own `localhost`.
+
+If the page does not load:
+
+- Check that `corepack pnpm dev` is still running on the host computer.
+- Check that both computers are connected in Tailscale.
+- Try opening `http://100.101.102.103:4000/health` from the other player's browser.
+- Allow Node.js through the host computer's firewall if Windows asks.
+
 ## Background Music
 
 Put `.mp3` files in:
