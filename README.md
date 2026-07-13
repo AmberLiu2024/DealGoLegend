@@ -1,0 +1,123 @@
+# Deal Room
+
+A two-player real-time browser game inspired by the classic briefcase deal format. It uses original naming and UI assets, and does not include official show logos, music, characters, or protected media.
+
+## Quick Start
+
+Requirements:
+
+- Node.js 22+
+- pnpm 9+ or Corepack
+
+Run locally:
+
+```bash
+corepack enable
+corepack pnpm install
+corepack pnpm dev
+```
+
+Open:
+
+- Web app: http://localhost:3000
+- Server health check: http://localhost:4000/health
+
+To play, open `http://localhost:3000` in two different browsers or one normal window plus one private window.
+
+## How To Play
+
+1. Player A creates a room and shares the 6-character room code.
+2. Player B joins with that room code.
+3. Choose roles manually, or use random role assignment.
+4. Both players click ready.
+5. Start the game.
+6. The contestant chooses a personal case.
+7. The contestant opens cases each round.
+8. The banker submits an offer.
+9. The contestant chooses Deal or No Deal.
+10. The game ends when the contestant accepts an offer or rejects the final offer and keeps the personal case value.
+
+## Useful Commands
+
+```bash
+corepack pnpm dev
+corepack pnpm test
+corepack pnpm lint
+corepack pnpm typecheck
+corepack pnpm build
+```
+
+If `pnpm` is installed globally, the same commands also work without `corepack`:
+
+```bash
+pnpm install
+pnpm dev
+```
+
+## Default Ports
+
+- Frontend: `http://localhost:3000`
+- Backend: `http://localhost:4000`
+
+Environment variables are optional for local development. See `.env.example`:
+
+```bash
+SERVER_PORT=4000
+WEB_ORIGIN=http://localhost:3000
+NEXT_PUBLIC_SOCKET_URL=http://localhost:4000
+```
+
+## What Is Implemented
+
+- Real-time two-player rooms with Socket.IO
+- Manual or random role assignment
+- Ready flow and game start
+- Contestant-only personal case selection
+- Contestant-only case opening
+- Banker-only offer submission
+- Deal / No Deal decisions
+- Full game settlement and case reveal
+- Rematch with keep, swap, or random roles
+- Refresh/reconnect using a local player token
+- Server-authoritative hidden case values
+- Structured shared Socket event names and Zod validation
+- Game-core unit tests and server Socket integration tests
+
+## Project Structure
+
+```text
+apps/
+  web/        Next.js frontend
+  server/     Express + Socket.IO backend
+packages/
+  shared/     Shared types, event names, and Zod schemas
+  game-core/  Pure TypeScript game rules and state machine
+```
+
+## Game Rules And Configuration
+
+Default prize values, round sizes, currency, room expiration, and reconnect grace period are defined in:
+
+```text
+packages/game-core/src/config.ts
+```
+
+Money is stored as integer cents. For example, `$1,000.00` is stored as `100000`.
+
+## Deployment Notes
+
+The MVP uses in-memory room storage, so it is suitable for one server instance only. A production multi-instance deployment needs Redis or another shared store for room state and idempotency keys.
+
+Redis integration is intentionally left as a placeholder in:
+
+```text
+apps/server/src/room-store.ts
+```
+
+## Known Limits
+
+- No full animation pass yet.
+- Redis storage is reserved but not implemented.
+- Playwright end-to-end tests are not included yet.
+- No spectator mode, account system, or leaderboard.
+- In-memory rooms are lost when the server restarts.

@@ -1,0 +1,342 @@
+import { randomBytes, randomInt } from "node:crypto";
+import {
+  acceptOffer,
+  choosePersonalCase,
+  createGame,
+  defaultGameConfig,
+  openCase,
+  rejectOffer,
+  submitOffer
+} from "@deal-room/game-core";
+import type { GameError, GameState, PublicPlayerState, Role } from "@deal-room/shared";
+import type { RoomRecord, RoomStore } from "./room-store.js";
+import { publicPlayers, roomPublicState } from "./room-store.js";
+
+const ROOM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+export class ServiceError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+export function toGameError(error: unknown): GameError {
+  if (error instanceof ServiceError) {
+    return { code: error.code, message: error.message };
+  }
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    "message" in error &&
+    typeof error.code === "string" &&
+    typeof error.message === "string"
+  ) {
+    return { code: error.code, message: error.message };
+  }
+  if (error instanceof Error) {
+    return { code: "INVALID_ACTION", message: error.message };
+  }
+  return { code: "UNKNOWN", message: "发生未知错误" };
+}
+
+function id(prefix: string): string {
+  return `${prefix}_${randomBytes(12).toString("hex")}`;
+}
+
+function token(): string {
+  return randomBytes(24).toString("hex");
+}
+
+function makeCode(): string {
+  let code = "";
+  for (let index = 0; index < 6; index += 1) {
+    code += ROOM_ALPHABET[randomInt(ROOM_ALPHABET.length)];
+  }
+  return code;
+}
+
+function touch(room: RoomRecord): void {
+  room.updatedAt = Date.now();
+  room.version += 1;
+  if (room.game) {
+    room.game.publicState.version = room.version;
+  }
+}
+
+function opposite(role: Role): Role {
+  return role === "contestant" ? "banker" : "contestant";
+}
+
+function assignRole(room: RoomRecord, playerId: string, role: Role): void {
+  const player = room.players.find((entry) => entry.id === playerId) ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
+  const taken = room.players.find((entry) => entry.id !== playerId && entry.role === role);
+  if (taken) {
+    fail("ROLE_TAKEN", "该角色已被占用");
+  }
+  player.role = role;
+  player.ready = false;
+}
+
+function fail(code: string, message: string): never {
+  throw new ServiceError(code, message);
+}
+
+function playerBySocket(room: RoomRecord, socketId: string) {
+  return room.players.find((player) => player.socketId === socketId && player.connected);
+}
+
+export class RoomService {
+  constructor(private readonly store: RoomStore) {}
+
+  createRoom(nickname: string, socketId: string, preferredRole?: Role): { room: RoomRecord; playerId: string; token: string; state: GameState } {
+    let code = makeCode();
+    while (this.store.get(code)) {
+      code = makeCode();
+    }
+    const playerId = id("player");
+    const playerToken = token();
+    const room: RoomRecord = {
+      code,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      version: 1,
+      players: [
+        {
+          id: playerId,
+          token: playerToken,
+          nickname,
+          role: preferredRole ?? null,
+          ready: false,
+          connected: true,
+          socketId,
+          lastSeenAt: Date.now()
+        }
+      ],
+      game: null,
+      processedActionIds: new Set()
+    };
+    this.store.set(room);
+    return { room, playerId, token: playerToken, state: roomPublicState(room, playerId) };
+  }
+
+  joinRoom(code: string, nickname: string, socketId: string, providedToken?: string, preferredRole?: Role): { room: RoomRecord; playerId: string; token: string; state: GameState } {
+    const room = this.store.get(code) ?? fail("ROOM_NOT_FOUND", "房间不存在");
+    const existing = providedToken ? room.players.find((player) => player.token === providedToken) : undefined;
+    if (existing) {
+      existing.connected = true;
+      existing.socketId = socketId;
+      existing.nickname = nickname;
+      existing.lastSeenAt = Date.now();
+      touch(room);
+      return { room, playerId: existing.id, token: existing.token, state: roomPublicState(room, existing.id) };
+    }
+    if (room.players.length >= 2) {
+      fail("ROOM_FULL", "房间已满");
+    }
+    const occupiedRole = room.players[0]?.role ?? null;
+    const role = preferredRole ?? (occupiedRole ? opposite(occupiedRole) : null);
+    if (role && room.players.some((player) => player.role === role)) {
+      fail("ROLE_TAKEN", "该角色已被占用");
+    }
+    const playerId = id("player");
+    const playerToken = token();
+    room.players.push({
+      id: playerId,
+      token: playerToken,
+      nickname,
+      role,
+      ready: false,
+      connected: true,
+      socketId,
+      lastSeenAt: Date.now()
+    });
+    touch(room);
+    return { room, playerId, token: playerToken, state: roomPublicState(room, playerId) };
+  }
+
+  reconnect(code: string, playerId: string, playerToken: string, socketId: string): { room: RoomRecord; state: GameState } {
+    const room = this.store.get(code) ?? fail("ROOM_NOT_FOUND", "房间不存在");
+    const player = room.players.find((entry) => entry.id === playerId && entry.token === playerToken) ?? fail("TOKEN_MISMATCH", "身份恢复失败");
+    const duplicate = room.players.find((entry) => entry.id === playerId && entry.socketId && entry.socketId !== socketId);
+    if (duplicate) {
+      duplicate.socketId = socketId;
+    }
+    player.connected = true;
+    player.socketId = socketId;
+    player.lastSeenAt = Date.now();
+    touch(room);
+    return { room, state: roomPublicState(room, playerId) };
+  }
+
+  disconnect(socketId: string): RoomRecord | null {
+    for (const room of this.store.list()) {
+      const player = playerBySocket(room, socketId);
+      if (player) {
+        player.connected = false;
+        player.socketId = null;
+        player.lastSeenAt = Date.now();
+        touch(room);
+        return room;
+      }
+    }
+    return null;
+  }
+
+  leave(socketId: string): RoomRecord | null {
+    for (const room of this.store.list()) {
+      const player = playerBySocket(room, socketId);
+      if (player) {
+        player.connected = false;
+        player.socketId = null;
+        player.lastSeenAt = 0;
+        player.ready = false;
+        touch(room);
+        return room;
+      }
+    }
+    return null;
+  }
+
+  selectRole(socketId: string, actionId: string, role: Role): { room: RoomRecord; state: GameState } {
+    const { room, player } = this.requirePlayer(socketId);
+    this.ensureAction(room, actionId);
+    if (room.game) fail("GAME_STARTED", "游戏已经开始，不能更换角色");
+    assignRole(room, player.id, role);
+    touch(room);
+    return { room, state: roomPublicState(room, player.id) };
+  }
+
+  randomizeRoles(socketId: string, actionId: string): { room: RoomRecord; state: GameState } {
+    const { room, player } = this.requirePlayer(socketId);
+    this.ensureAction(room, actionId);
+    if (room.players.length !== 2) fail("NEED_TWO_PLAYERS", "需要两名玩家才能随机分配角色");
+    const firstContestant = randomInt(2) === 0;
+    const first = room.players[0] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
+    const second = room.players[1] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
+    first.role = firstContestant ? "contestant" : "banker";
+    second.role = firstContestant ? "banker" : "contestant";
+    first.ready = false;
+    second.ready = false;
+    touch(room);
+    return { room, state: roomPublicState(room, player.id) };
+  }
+
+  setReady(socketId: string, actionId: string, ready: boolean): { room: RoomRecord; state: GameState } {
+    const { room, player } = this.requirePlayer(socketId);
+    this.ensureAction(room, actionId);
+    if (!player.role) fail("ROLE_REQUIRED", "请先选择角色");
+    player.ready = ready;
+    touch(room);
+    return { room, state: roomPublicState(room, player.id) };
+  }
+
+  startGame(socketId: string, actionId: string): { room: RoomRecord; state: GameState } {
+    const { room, player } = this.requirePlayer(socketId);
+    this.ensureAction(room, actionId);
+    if (room.players.length !== 2) fail("NEED_TWO_PLAYERS", "需要两名玩家才能开始");
+    if (!room.players.every((entry) => entry.role)) fail("ROLE_REQUIRED", "双方需要先确定角色");
+    if (!room.players.every((entry) => entry.ready)) fail("READY_REQUIRED", "双方都准备后才能开始");
+    const players: PublicPlayerState[] = publicPlayers(room);
+    room.game = createGame(room.code, players, defaultGameConfig);
+    touch(room);
+    return { room, state: roomPublicState(room, player.id) };
+  }
+
+  choosePersonalCase(socketId: string, actionId: string, caseNumber: number): { room: RoomRecord; state: GameState } {
+    return this.applyGameAction(socketId, actionId, (game, playerId) => choosePersonalCase(game, playerId, caseNumber, defaultGameConfig));
+  }
+
+  openCase(socketId: string, actionId: string, caseNumber: number): { room: RoomRecord; state: GameState } {
+    return this.applyGameAction(socketId, actionId, (game, playerId) => openCase(game, playerId, caseNumber, defaultGameConfig));
+  }
+
+  submitOffer(socketId: string, actionId: string, amount: number): { room: RoomRecord; state: GameState } {
+    return this.applyGameAction(socketId, actionId, (game, playerId) => submitOffer(game, playerId, amount));
+  }
+
+  acceptOffer(socketId: string, actionId: string): { room: RoomRecord; state: GameState } {
+    return this.applyGameAction(socketId, actionId, (game, playerId) => acceptOffer(game, playerId));
+  }
+
+  rejectOffer(socketId: string, actionId: string): { room: RoomRecord; state: GameState } {
+    return this.applyGameAction(socketId, actionId, (game, playerId) => rejectOffer(game, playerId, defaultGameConfig));
+  }
+
+  rematch(socketId: string, actionId: string, mode: "keep" | "swap" | "random"): { room: RoomRecord; state: GameState } {
+    const { room, player } = this.requirePlayer(socketId);
+    this.ensureAction(room, actionId);
+    if (!room.game || room.game.publicState.phase !== "GAME_OVER") fail("NOT_GAME_OVER", "本局尚未结束");
+    if (mode === "swap") {
+      for (const entry of room.players) {
+        entry.role = entry.role ? opposite(entry.role) : null;
+      }
+    }
+    if (mode === "random" && room.players.length === 2) {
+      const firstContestant = randomInt(2) === 0;
+      const first = room.players[0] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
+      const second = room.players[1] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
+      first.role = firstContestant ? "contestant" : "banker";
+      second.role = firstContestant ? "banker" : "contestant";
+    }
+    for (const entry of room.players) {
+      entry.ready = false;
+    }
+    room.game = null;
+    touch(room);
+    return { room, state: roomPublicState(room, player.id) };
+  }
+
+  cleanup(): string[] {
+    const removed: string[] = [];
+    const now = Date.now();
+    for (const room of this.store.list()) {
+      const inactiveForMs = now - room.updatedAt;
+      const roomExpired = inactiveForMs > defaultGameConfig.roomExpirationMinutes * 60_000;
+      const allPastGrace = room.players.every((player) => player.connected || now - player.lastSeenAt > defaultGameConfig.reconnectGracePeriodSeconds * 1000);
+      if (roomExpired && allPastGrace) {
+        this.store.delete(room.code);
+        removed.push(room.code);
+      }
+    }
+    return removed;
+  }
+
+  private applyGameAction(
+    socketId: string,
+    actionId: string,
+    action: (game: NonNullable<RoomRecord["game"]>, playerId: string) => NonNullable<RoomRecord["game"]>
+  ): { room: RoomRecord; state: GameState } {
+    const { room, player } = this.requirePlayer(socketId);
+    this.ensureAction(room, actionId);
+    if (!room.players.every((entry) => entry.connected)) fail("PLAYER_OFFLINE", "对方暂时离线，正在等待重新连接……");
+    if (!room.game) fail("GAME_NOT_STARTED", "游戏尚未开始");
+    room.game = action(room.game, player.id);
+    touch(room);
+    return { room, state: roomPublicState(room, player.id) };
+  }
+
+  private requirePlayer(socketId: string): { room: RoomRecord; player: RoomRecord["players"][number] } {
+    for (const room of this.store.list()) {
+      const player = playerBySocket(room, socketId);
+      if (player) {
+        return { room, player };
+      }
+    }
+    fail("PLAYER_NOT_FOUND", "未找到当前玩家连接");
+  }
+
+  private ensureAction(room: RoomRecord, actionId: string): void {
+    if (room.processedActionIds.has(actionId)) {
+      fail("DUPLICATE_ACTION", "该操作已处理，请勿重复提交");
+    }
+    room.processedActionIds.add(actionId);
+    if (room.processedActionIds.size > 500) {
+      const first = room.processedActionIds.values().next().value as string | undefined;
+      if (first) room.processedActionIds.delete(first);
+    }
+  }
+}

@@ -1,0 +1,244 @@
+"use client";
+
+import { HandCoins, Home, RefreshCcw } from "lucide-react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type Money } from "@deal-room/shared";
+import { actionId, emitAck, getSocket } from "@/lib/socket";
+import { formatMoney, parseMoneyToCents, stats } from "@/lib/money";
+import { loadSession } from "@/lib/session";
+
+const allPrizes: Money[] = [
+  1, 100, 500, 1000, 2500, 5000, 7500, 10000, 20000, 30000, 40000, 50000, 75000,
+  100000, 500000, 1000000, 2500000, 5000000, 7500000, 10000000, 20000000,
+  30000000, 40000000, 50000000, 75000000, 100000000
+];
+
+export default function GamePage() {
+  const params = useParams<{ roomCode: string }>();
+  const roomCode = params.roomCode.toUpperCase();
+  const [state, setState] = useState<GameState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [offer, setOffer] = useState("");
+  const me = useMemo(() => state?.players.find((player) => player.isYou), [state]);
+  const myRole = me?.role ?? null;
+  const openedValues = useMemo(() => new Set(state?.openedCases.map((entry) => entry.value) ?? []), [state]);
+  const remainingStats = stats(state?.remainingPrizeValues ?? []);
+
+  useEffect(() => {
+    const session = loadSession(roomCode);
+    if (!session) {
+      setError("没有找到本房间的本地身份，请从首页重新加入。");
+      return;
+    }
+    const socket = getSocket();
+    const onState = (next: GameState) => {
+      setState((current) => (!current || next.version >= current.version ? next : current));
+    };
+    socket.on(SERVER_EVENTS.GAME_STATE, onState);
+    socket.on(SERVER_EVENTS.ROOM_STATE, onState);
+    emitAck<GameState>(CLIENT_EVENTS.ROOM_RECONNECT, session).then((result) => {
+      if (result.ok) onState(result.data);
+      else setError(result.error.message);
+    });
+    return () => {
+      socket.off(SERVER_EVENTS.GAME_STATE, onState);
+      socket.off(SERVER_EVENTS.ROOM_STATE, onState);
+    };
+  }, [roomCode]);
+
+  async function send(eventName: string, payload: unknown) {
+    setPending(true);
+    setError(null);
+    const result = await emitAck<GameState>(eventName, payload);
+    setPending(false);
+    if (result.ok) setState(result.data);
+    else setError(result.error.message);
+  }
+
+  async function submitBankerOffer() {
+    const amount = parseMoneyToCents(offer);
+    if (amount === null) {
+      setError("报价最多保留两位小数，且不能为负数。");
+      return;
+    }
+    if (!confirm(`确定向参赛者报价 ${formatMoney(amount)} 吗？报价提交后不能撤回。`)) return;
+    await send(CLIENT_EVENTS.SUBMIT_OFFER, { actionId: actionId(), amount });
+    setOffer("");
+  }
+
+  async function chooseDecision(accept: boolean) {
+    if (!state || state.currentOffer === null) return;
+    const text = accept ? `确定接受 ${formatMoney(state.currentOffer)} 吗？` : `确定拒绝 ${formatMoney(state.currentOffer)} 吗？`;
+    if (!confirm(text)) return;
+    await send(accept ? CLIENT_EVENTS.ACCEPT_OFFER : CLIENT_EVENTS.REJECT_OFFER, { actionId: actionId() });
+  }
+
+  if (!state) {
+    return (
+      <main className="shell panel stack">
+        <h1 className="brand">Deal Room</h1>
+        <p>{error ?? "正在恢复对局…"}</p>
+        {error ? <Link className="btn" href="/">返回首页</Link> : null}
+      </main>
+    );
+  }
+
+  const openedByCase = new Map(state.openedCases.map((entry) => [entry.caseNumber, entry.value]));
+  const caseNumbers = state.unopenedCaseNumbers.length > 0 ? Array.from({ length: 26 }, (_, index) => index + 1) : [];
+  const canChoosePersonal = myRole === "contestant" && state.phase === "CHOOSING_PERSONAL_CASE";
+  const canOpen = myRole === "contestant" && state.phase === "OPENING_CASES";
+  const canOffer = myRole === "banker" && state.phase === "WAITING_FOR_BANKER_OFFER";
+  const canDecide = myRole === "contestant" && state.phase === "WAITING_FOR_CONTESTANT_DECISION";
+
+  return (
+    <main className="shell">
+      <header className="topbar">
+        <div>
+          <h1 className="brand">Deal Room · {roomCode}</h1>
+          <span className="muted">你是 {myRole === "contestant" ? "参赛者" : myRole === "banker" ? "银行家" : "未分配"}</span>
+        </div>
+        <Link className="btn row" href={`/room/${roomCode}`}><Home size={18} /> 房间</Link>
+      </header>
+
+      <section className="game-grid">
+        <aside className="panel stack">
+          <h2>奖金板</h2>
+          <div className="prize-board">
+            {allPrizes.map((value) => (
+              <div className={`prize ${openedValues.has(value) ? "gone" : ""}`} key={value}>
+                {formatMoney(value)}
+              </div>
+            ))}
+          </div>
+        </aside>
+
+        <section className="panel stack">
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <div>
+              <h2>第 {state.roundIndex + 1} 轮 · {phaseText(state.phase)}</h2>
+              <p className="muted">本轮还需打开 {Math.max(0, state.casesToOpenThisRound - state.casesOpenedThisRound)} 个箱子</p>
+            </div>
+            {state.players.some((player) => !player.connected) ? <p className="error">对方暂时离线，正在等待重新连接……</p> : null}
+          </div>
+          {error ? <p className="error">{error}</p> : null}
+
+          <div className="case-grid">
+            {caseNumbers.map((caseNumber) => {
+              const openedValue = openedByCase.get(caseNumber);
+              const isPersonal = state.personalCaseNumber === caseNumber;
+              const disabled =
+                pending ||
+                Boolean(openedValue) ||
+                (canChoosePersonal ? false : !(canOpen && !isPersonal && state.unopenedCaseNumbers.includes(caseNumber)));
+              return (
+                <button
+                  className={`case ${isPersonal ? "personal" : ""} ${openedValue !== undefined ? "opened" : ""}`}
+                  disabled={disabled}
+                  key={caseNumber}
+                  onClick={() => {
+                    const eventName = canChoosePersonal ? CLIENT_EVENTS.CHOOSE_PERSONAL_CASE : CLIENT_EVENTS.OPEN_CASE;
+                    send(eventName, { actionId: actionId(), caseNumber });
+                  }}
+                >
+                  <span>
+                    <strong>{caseNumber}</strong>
+                    {isPersonal ? <small>你的箱子</small> : null}
+                    {openedValue !== undefined ? <small>{formatMoney(openedValue)}</small> : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {state.phase === "GAME_OVER" ? <GameOver state={state} onRematch={(mode) => send(CLIENT_EVENTS.REQUEST_REMATCH, { actionId: actionId(), mode })} /> : null}
+        </section>
+
+        <aside className="panel stack">
+          <h2>银行区</h2>
+          <div className="stats-grid">
+            <div className="stat"><span>最低</span>{formatMoney(remainingStats.min)}</div>
+            <div className="stat"><span>最高</span>{formatMoney(remainingStats.max)}</div>
+            <div className="stat"><span>平均</span>{formatMoney(remainingStats.avg)}</div>
+            <div className="stat"><span>中位数</span>{formatMoney(remainingStats.median)}</div>
+          </div>
+
+          {state.currentOffer !== null ? (
+            <div className="offer">
+              银行家报价
+              <strong>{formatMoney(state.currentOffer)}</strong>
+            </div>
+          ) : null}
+
+          <div className="stack">
+            <input className="offer-input" value={offer} onChange={(event) => setOffer(event.target.value)} placeholder="输入报价，例如 68000" disabled={!canOffer || pending} />
+            <button className="btn primary row" disabled={!canOffer || pending} onClick={submitBankerOffer}>
+              <HandCoins size={18} /> 提交报价
+            </button>
+          </div>
+
+          {canDecide ? (
+            <div className="row">
+              <button className="btn primary" disabled={pending} onClick={() => chooseDecision(true)}>Deal</button>
+              <button className="btn danger" disabled={pending} onClick={() => chooseDecision(false)}>No Deal</button>
+            </div>
+          ) : null}
+
+          <h3>报价历史</h3>
+          <div className="stack">
+            {state.offerHistory.length === 0 ? <p className="muted">暂无报价</p> : null}
+            {state.offerHistory.map((record, index) => (
+              <div className="stat" key={`${record.createdAt}-${index}`}>
+                <span>第 {record.roundIndex + 1} 轮 · 剩余 {record.remainingPrizeCount} 个金额</span>
+                {formatMoney(record.amount)}
+              </div>
+            ))}
+          </div>
+        </aside>
+      </section>
+    </main>
+  );
+}
+
+function phaseText(phase: GameState["phase"]): string {
+  const map: Record<GameState["phase"], string> = {
+    LOBBY: "等待玩家",
+    ROLE_SELECTION: "选择角色",
+    READY: "准备开始",
+    CHOOSING_PERSONAL_CASE: "选择个人箱",
+    OPENING_CASES: "开箱",
+    WAITING_FOR_BANKER_OFFER: "等待银行家报价",
+    WAITING_FOR_CONTESTANT_DECISION: "等待参赛者决定",
+    FINAL_REVEAL: "最终揭晓",
+    GAME_OVER: "游戏结束"
+  };
+  return map[phase];
+}
+
+function GameOver({ state, onRematch }: { state: GameState; onRematch: (mode: "keep" | "swap" | "random") => void }) {
+  const lastOffer = state.offerHistory[state.offerHistory.length - 1]?.amount ?? null;
+  return (
+    <div className="offer stack">
+      <h2>游戏结束</h2>
+      <p>最终奖金：<strong>{formatMoney(state.finalPayout ?? 0)}</strong></p>
+      <p>结束方式：{state.endingType === "DEAL" ? "接受银行家报价" : "坚持到最后获得箱内金额"}</p>
+      {state.endingType === "DEAL" ? <p>你接受了 {formatMoney(state.finalPayout ?? 0)}。你的箱子中原本有 {formatMoney(state.personalCaseValue ?? 0)}。</p> : null}
+      {lastOffer !== null ? <p>最后一次报价：{formatMoney(lastOffer)}</p> : null}
+      <details>
+        <summary>全部箱子金额</summary>
+        <div className="prize-board" style={{ marginTop: 10 }}>
+          {(state.finalCaseValues ?? []).map((entry) => (
+            <div className="prize" key={entry.caseNumber}>#{entry.caseNumber} {formatMoney(entry.value)}</div>
+          ))}
+        </div>
+      </details>
+      <div className="row">
+        <button className="btn primary row" onClick={() => onRematch("keep")}><RefreshCcw size={18} /> 保持角色</button>
+        <button className="btn" onClick={() => onRematch("swap")}>交换角色</button>
+        <button className="btn" onClick={() => onRematch("random")}>重新随机</button>
+      </div>
+    </div>
+  );
+}

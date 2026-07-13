@@ -1,0 +1,121 @@
+"use client";
+
+import { Dices, Play, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type Role } from "@deal-room/shared";
+import { actionId, emitAck, getSocket } from "@/lib/socket";
+import { loadSession } from "@/lib/session";
+
+const activePhases = new Set(["CHOOSING_PERSONAL_CASE", "OPENING_CASES", "WAITING_FOR_BANKER_OFFER", "WAITING_FOR_CONTESTANT_DECISION", "GAME_OVER"]);
+
+export default function RoomPage() {
+  const params = useParams<{ roomCode: string }>();
+  const roomCode = params.roomCode.toUpperCase();
+  const router = useRouter();
+  const [state, setState] = useState<GameState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const me = useMemo(() => state?.players.find((player) => player.isYou), [state]);
+
+  useEffect(() => {
+    const session = loadSession(roomCode);
+    if (!session) {
+      setError("没有找到本房间的本地身份，请从首页重新加入。");
+      return;
+    }
+    const socket = getSocket();
+    const onState = (next: GameState) => {
+      setState((current) => (!current || next.version >= current.version ? next : current));
+    };
+    socket.on(SERVER_EVENTS.ROOM_STATE, onState);
+    emitAck<GameState>(CLIENT_EVENTS.ROOM_RECONNECT, session).then((result) => {
+      if (result.ok) onState(result.data);
+      else setError(result.error.message);
+    });
+    return () => {
+      socket.off(SERVER_EVENTS.ROOM_STATE, onState);
+    };
+  }, [roomCode]);
+
+  async function send(eventName: string, payload: unknown): Promise<boolean> {
+    setPending(true);
+    setError(null);
+    const result = await emitAck<GameState>(eventName, payload);
+    setPending(false);
+    if (result.ok) {
+      setState(result.data);
+      return true;
+    } else {
+      setError(result.error.message);
+      return false;
+    }
+  }
+
+  if (error && !state) {
+    return (
+      <main className="shell panel stack">
+        <h1 className="brand">Deal Room</h1>
+        <p className="error">{error}</p>
+        <Link className="btn" href="/">返回首页</Link>
+      </main>
+    );
+  }
+
+  return (
+    <main className="shell">
+      <header className="topbar">
+        <h1 className="brand">房间 {roomCode}</h1>
+        <Link className="btn" href="/">返回首页</Link>
+      </header>
+
+      <section className="panel stack">
+        <h2>玩家</h2>
+        <div className="row">
+          {(state?.players ?? []).map((player) => (
+            <div className="stat" key={player.id}>
+              <span>{player.isYou ? "你" : "对方"} · {player.connected ? "在线" : "离线"}</span>
+              <strong>{player.nickname}</strong>
+              <p>{player.role ? (player.role === "contestant" ? "参赛者" : "银行家") : "未选择角色"} · {player.ready ? "已准备" : "未准备"}</p>
+            </div>
+          ))}
+        </div>
+        {state?.players.some((player) => !player.connected) ? <p className="error">对方暂时离线，正在等待重新连接……</p> : null}
+        {error ? <p className="error">{error}</p> : null}
+      </section>
+
+      <section className="panel stack" style={{ marginTop: 16 }}>
+        <h2>角色与准备</h2>
+        <div className="row">
+          <button className="btn" disabled={pending || Boolean(me?.ready)} onClick={() => send(CLIENT_EVENTS.ROLE_SELECT, { actionId: actionId(), role: "contestant" satisfies Role })}>
+            参赛者
+          </button>
+          <button className="btn" disabled={pending || Boolean(me?.ready)} onClick={() => send(CLIENT_EVENTS.ROLE_SELECT, { actionId: actionId(), role: "banker" satisfies Role })}>
+            银行家
+          </button>
+          <button className="btn row" disabled={pending || (state?.players.length ?? 0) < 2} onClick={() => send(CLIENT_EVENTS.ROLE_RANDOMIZE, { actionId: actionId() })}>
+            <Dices size={18} /> 随机分配
+          </button>
+        </div>
+        <div className="row">
+          <button className="btn primary row" disabled={pending || !me?.role} onClick={() => send(CLIENT_EVENTS.PLAYER_READY, { actionId: actionId(), ready: !me?.ready })}>
+            <ShieldCheck size={18} /> {me?.ready ? "取消准备" : "准备"}
+          </button>
+          <button
+            className="btn primary row"
+            disabled={pending || state?.phase !== "READY"}
+            onClick={() => {
+              send(CLIENT_EVENTS.GAME_START, { actionId: actionId() }).then((started) => {
+                if (started) router.push(`/game/${roomCode}`);
+              });
+            }}
+          >
+            <Play size={18} /> 开始游戏
+          </button>
+          {state && activePhases.has(state.phase) ? <Link className="btn" href={`/game/${roomCode}`}>进入游戏</Link> : null}
+        </div>
+      </section>
+    </main>
+  );
+}

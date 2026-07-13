@@ -1,0 +1,129 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { io as Client, type Socket as ClientSocket } from "socket.io-client";
+import { CLIENT_EVENTS, type GameState, type SocketResult } from "@deal-room/shared";
+import { createServer } from "./index.js";
+
+let url = "";
+let closeServer: (() => Promise<void>) | null = null;
+
+function emitAck<T>(socket: ClientSocket, eventName: string, payload: unknown): Promise<SocketResult<T>> {
+  return new Promise((resolve) => {
+    socket.emit(eventName, payload, (result: SocketResult<T>) => resolve(result));
+  });
+}
+
+interface AuthResult {
+  roomCode: string;
+  playerId: string;
+  token: string;
+  state: GameState;
+}
+
+function actionId(label: string): string {
+  return `${label}_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+}
+
+beforeEach(async () => {
+  const { httpServer, io } = createServer();
+  await new Promise<void>((resolve) => {
+    httpServer.listen(0, () => resolve());
+  });
+  const address = httpServer.address();
+  if (!address || typeof address === "string") {
+    throw new Error("test server did not bind to a port");
+  }
+  url = `http://localhost:${address.port}`;
+  closeServer = async () => {
+    await new Promise<void>((resolve) => io.close(() => resolve()));
+    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+  };
+});
+
+afterEach(async () => {
+  if (closeServer) {
+    await closeServer();
+    closeServer = null;
+  }
+});
+
+describe("socket server", () => {
+  it("runs a two-player room through the first offer and reconnects without leaking hidden cases", async () => {
+    const creator = Client(url);
+    const joiner = Client(url);
+    const created = await emitAck<AuthResult>(creator, CLIENT_EVENTS.ROOM_CREATE, {
+      nickname: "Alice",
+      preferredRole: "contestant"
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const joined = await emitAck<AuthResult>(joiner, CLIENT_EVENTS.ROOM_JOIN, {
+      roomCode: created.data.roomCode,
+      nickname: "Bob",
+      preferredRole: "banker"
+    });
+    expect(joined.ok).toBe(true);
+    if (!joined.ok) return;
+
+    const readyA = await emitAck<GameState>(creator, CLIENT_EVENTS.PLAYER_READY, { actionId: actionId("ready-a"), ready: true });
+    const readyB = await emitAck<GameState>(joiner, CLIENT_EVENTS.PLAYER_READY, { actionId: actionId("ready-b"), ready: true });
+    expect(readyA.ok).toBe(true);
+    expect(readyB.ok).toBe(true);
+
+    const started = await emitAck<GameState>(creator, CLIENT_EVENTS.GAME_START, { actionId: actionId("start") });
+    expect(started.ok && started.data.phase).toBe("CHOOSING_PERSONAL_CASE");
+    expect(JSON.stringify(started)).not.toContain("caseValues");
+
+    const illegal = await emitAck<GameState>(joiner, CLIENT_EVENTS.OPEN_CASE, { actionId: actionId("illegal-open"), caseNumber: 2 });
+    expect(illegal.ok).toBe(false);
+
+    const chosen = await emitAck<GameState>(creator, CLIENT_EVENTS.CHOOSE_PERSONAL_CASE, { actionId: actionId("personal"), caseNumber: 1 });
+    expect(chosen.ok && chosen.data.phase).toBe("OPENING_CASES");
+
+    let lastState: GameState | null = null;
+    for (const caseNumber of [2, 3, 4, 5, 6, 7]) {
+      const opened = await emitAck<GameState>(creator, CLIENT_EVENTS.OPEN_CASE, { actionId: actionId(`open-${caseNumber}`), caseNumber });
+      expect(opened.ok).toBe(true);
+      if (opened.ok) lastState = opened.data;
+    }
+    expect(lastState?.phase).toBe("WAITING_FOR_BANKER_OFFER");
+
+    const offer = await emitAck<GameState>(joiner, CLIENT_EVENTS.SUBMIT_OFFER, { actionId: actionId("offer"), amount: 50_000 });
+    expect(offer.ok && offer.data.phase).toBe("WAITING_FOR_CONTESTANT_DECISION");
+    const reject = await emitAck<GameState>(creator, CLIENT_EVENTS.REJECT_OFFER, { actionId: actionId("reject") });
+    expect(reject.ok && reject.data.phase).toBe("OPENING_CASES");
+
+    creator.disconnect();
+    const creatorReconnect = Client(url);
+    const reconnected = await emitAck<GameState>(creatorReconnect, CLIENT_EVENTS.ROOM_RECONNECT, {
+      roomCode: created.data.roomCode,
+      playerId: created.data.playerId,
+      token: created.data.token
+    });
+    expect(reconnected.ok && reconnected.data.roomCode).toBe(created.data.roomCode);
+    expect(JSON.stringify(reconnected)).not.toContain("caseValues");
+
+    creatorReconnect.disconnect();
+    joiner.disconnect();
+  });
+
+  it("can randomly assign roles", async () => {
+    const first = Client(url);
+    const second = Client(url);
+    const created = await emitAck<AuthResult>(first, CLIENT_EVENTS.ROOM_CREATE, { nickname: "A" });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const joined = await emitAck<AuthResult>(second, CLIENT_EVENTS.ROOM_JOIN, {
+      roomCode: created.data.roomCode,
+      nickname: "B"
+    });
+    expect(joined.ok).toBe(true);
+    const randomized = await emitAck<GameState>(first, CLIENT_EVENTS.ROLE_RANDOMIZE, { actionId: actionId("random") });
+    expect(randomized.ok).toBe(true);
+    if (randomized.ok) {
+      expect(randomized.data.players.map((player) => player.role).sort()).toEqual(["banker", "contestant"]);
+    }
+    first.disconnect();
+    second.disconnect();
+  });
+});
