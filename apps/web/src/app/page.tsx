@@ -6,9 +6,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { CLIENT_EVENTS } from "@deal-room/shared";
-import type { GameState } from "@deal-room/shared";
-import { createRoomSchema, joinRoomSchema } from "@deal-room/shared/schemas";
+import { CLIENT_EVENTS } from "@deal-go-legend/shared";
+import type { GameState } from "@deal-go-legend/shared";
+import { createRoomSchema, joinRoomSchema } from "@deal-go-legend/shared/schemas";
 import { emitAck } from "@/lib/socket";
 import { saveSession } from "@/lib/session";
 import { RulesDialog } from "@/components/RulesDialog";
@@ -95,9 +95,9 @@ export default function HomePage() {
   return (
     <main className="shell">
       <header className="topbar">
-        <h1 className="brand">Deal Room</h1>
+        <h1 className="brand">DealGoLegend</h1>
         <div className="row">
-          <span className="muted">双人实时交易箱游戏</span>
+          <span className="muted">赌狗传奇 · 双人实时交易箱游戏</span>
           <RulesDialog />
         </div>
       </header>

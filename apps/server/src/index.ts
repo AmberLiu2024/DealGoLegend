@@ -3,7 +3,7 @@ import http from "node:http";
 import cors from "cors";
 import express from "express";
 import { Server, type Socket } from "socket.io";
-import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type SocketResult } from "@deal-room/shared";
+import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type SocketResult } from "@deal-go-legend/shared";
 import {
   actionSchema,
   caseActionSchema,
@@ -14,7 +14,7 @@ import {
   reconnectSchema,
   rematchSchema,
   roleSelectSchema
-} from "@deal-room/shared/schemas";
+} from "@deal-go-legend/shared/schemas";
 import { z } from "zod";
 import { MemoryRoomStore, roomPublicState, type RoomRecord } from "./room-store.js";
 import { RoomService, toGameError } from "./room-service.js";
@@ -188,6 +188,6 @@ export function createServer() {
 if (process.env.NODE_ENV !== "test") {
   const { httpServer } = createServer();
   httpServer.listen(port, () => {
-    console.log(`Deal Room server listening on http://localhost:${port}`);
+    console.log(`DealGoLegend server listening on http://localhost:${port}`);
   });
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { io, type Socket } from "socket.io-client";
-import type { SocketResult } from "@deal-room/shared";
+import type { SocketResult } from "@deal-go-legend/shared";
 
 let socket: Socket | null = null;
 

@@ -1,4 +1,4 @@
-import type { Money } from "@deal-room/shared";
+import type { Money } from "@deal-go-legend/shared";
 
 export function formatMoney(value: Money, currency: "USD" | "CNY" = "USD"): string {
   return new Intl.NumberFormat(currency === "USD" ? "en-US" : "zh-CN", {

@@ -4,7 +4,7 @@ import { HandCoins, Home, RefreshCcw } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type Money } from "@deal-room/shared";
+import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type Money } from "@deal-go-legend/shared";
 import { actionId, emitAck, getSocket } from "@/lib/socket";
 import { formatMoney, parseMoneyToCents, stats } from "@/lib/money";
 import { loadSession } from "@/lib/session";
@@ -119,7 +119,8 @@ export default function GamePage() {
   if (!state) {
     return (
       <main className="shell panel stack">
-        <h1 className="brand">Deal Room</h1>
+        <h1 className="brand">DealGoLegend</h1>
+        <p className="muted">赌狗传奇</p>
         <p>{error ?? "正在恢复对局…"}</p>
         {error ? <Link className="btn" href="/">返回首页</Link> : null}
       </main>
@@ -142,8 +143,8 @@ export default function GamePage() {
     <main className="shell">
       <header className="topbar">
         <div>
-          <h1 className="brand">Deal Room · {roomCode}</h1>
-          <span className="muted">你是 {myRole === "contestant" ? "参赛者" : myRole === "banker" ? "银行家" : "未分配"}</span>
+          <h1 className="brand">DealGoLegend · {roomCode}</h1>
+          <span className="muted">赌狗传奇 · 你是 {myRole === "contestant" ? "参赛者" : myRole === "banker" ? "银行家" : "未分配"}</span>
         </div>
         <Link className="btn row" href={`/room/${roomCode}`}><Home size={18} /> 房间</Link>
       </header>

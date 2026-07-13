@@ -5,7 +5,7 @@ export interface StoredSession {
 }
 
 function key(roomCode: string): string {
-  return `deal-room:${roomCode.toUpperCase()}:session`;
+  return `deal-go-legend:${roomCode.toUpperCase()}:session`;
 }
 
 export function saveSession(session: StoredSession): void {

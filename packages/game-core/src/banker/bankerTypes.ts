@@ -1,4 +1,4 @@
-import type { BankerDifficulty, BankerPersonality } from "@deal-room/shared";
+import type { BankerDifficulty, BankerPersonality } from "@deal-go-legend/shared";
 
 export type { BankerDifficulty, BankerPersonality };
 

@@ -1,5 +1,5 @@
-import type { CoreGame } from "@deal-room/game-core";
-import type { GameMode, GameState, PublicPlayerState, Role, SeriesState, SinglePlayerConfig } from "@deal-room/shared";
+import type { CoreGame } from "@deal-go-legend/game-core";
+import type { GameMode, GameState, PublicPlayerState, Role, SeriesState, SinglePlayerConfig } from "@deal-go-legend/shared";
 
 export interface PlayerRecord {
   id: string;

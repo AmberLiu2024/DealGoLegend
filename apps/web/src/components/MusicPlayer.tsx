@@ -8,7 +8,7 @@ interface AudioTrack {
   url: string;
 }
 
-const STORAGE_KEY = "deal-room:music";
+const STORAGE_KEY = "deal-go-legend:music";
 
 interface StoredMusicSettings {
   volume: number;

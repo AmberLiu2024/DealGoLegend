@@ -4,7 +4,7 @@ import { Dices, Play, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type Role } from "@deal-room/shared";
+import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type Role } from "@deal-go-legend/shared";
 import { actionId, emitAck, getSocket } from "@/lib/socket";
 import { loadSession } from "@/lib/session";
 import { RulesDialog } from "@/components/RulesDialog";
@@ -58,7 +58,8 @@ export default function RoomPage() {
   if (error && !state) {
     return (
       <main className="shell panel stack">
-        <h1 className="brand">Deal Room</h1>
+        <h1 className="brand">DealGoLegend</h1>
+        <p className="muted">赌狗传奇</p>
         <p className="error">{error}</p>
         <Link className="btn" href="/">返回首页</Link>
       </main>
@@ -68,7 +69,7 @@ export default function RoomPage() {
   return (
     <main className="shell">
       <header className="topbar">
-        <h1 className="brand">房间 {roomCode}</h1>
+        <h1 className="brand">DealGoLegend · 房间 {roomCode}</h1>
         <div className="row">
           <RulesDialog />
           <Link className="btn" href="/">返回首页</Link>

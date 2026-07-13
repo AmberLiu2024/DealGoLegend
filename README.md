@@ -1,4 +1,6 @@
-# Deal Room
+# DealGoLegend
+
+赌狗传奇。
 
 A two-player real-time browser game inspired by the classic briefcase deal format. It uses original naming and UI assets, and does not include official show logos, music, characters, or protected media.
 

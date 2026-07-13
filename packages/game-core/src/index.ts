@@ -9,7 +9,7 @@ import type {
   Role,
   GameMode,
   SinglePlayerConfig
-} from "@deal-room/shared";
+} from "@deal-go-legend/shared";
 import { defaultGameConfig, validateGameConfig } from "./config.js";
 
 export { DEFAULT_CASES_PER_ROUND, DEFAULT_PRIZE_VALUES, defaultGameConfig, validateGameConfig } from "./config.js";

@@ -23,10 +23,10 @@ importers:
 
   apps/server:
     dependencies:
-      '@deal-room/game-core':
+      '@deal-go-legend/game-core':
         specifier: workspace:*
         version: link:../../packages/game-core
-      '@deal-room/shared':
+      '@deal-go-legend/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       cors:
@@ -69,7 +69,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@deal-room/shared':
+      '@deal-go-legend/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@hookform/resolvers':
@@ -115,7 +115,7 @@ importers:
 
   packages/game-core:
     dependencies:
-      '@deal-room/shared':
+      '@deal-go-legend/shared':
         specifier: workspace:*
         version: link:../shared
     devDependencies:

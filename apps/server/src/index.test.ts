@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { io as Client, type Socket as ClientSocket } from "socket.io-client";
-import { CLIENT_EVENTS, type GameState, type SocketResult } from "@deal-room/shared";
+import { CLIENT_EVENTS, type GameState, type SocketResult } from "@deal-go-legend/shared";
 import { createServer } from "./index.js";
 
 let url = "";

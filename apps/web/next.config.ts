@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@deal-room/shared"]
+  transpilePackages: ["@deal-go-legend/shared"]
 };
 
 export default nextConfig;

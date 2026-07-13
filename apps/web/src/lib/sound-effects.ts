@@ -1,4 +1,4 @@
-import type { Money } from "@deal-room/shared";
+import type { Money } from "@deal-go-legend/shared";
 
 const HIGH_VALUE_THRESHOLD: Money = 3_000_000;
 let audioContext: AudioContext | null = null;

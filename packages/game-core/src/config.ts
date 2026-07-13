@@ -1,4 +1,4 @@
-import type { GameConfig, Money } from "@deal-room/shared";
+import type { GameConfig, Money } from "@deal-go-legend/shared";
 
 export const DEFAULT_PRIZE_VALUES: Money[] = [
   1, 100, 500, 1000, 2500, 5000, 7500, 10000, 20000, 30000, 40000, 50000,

@@ -1,5 +1,5 @@
 {
-  "name": "@deal-room/server",
+  "name": "@deal-go-legend/server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,8 +13,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@deal-room/game-core": "workspace:*",
-    "@deal-room/shared": "workspace:*",
+    "@deal-go-legend/game-core": "workspace:*",
+    "@deal-go-legend/shared": "workspace:*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

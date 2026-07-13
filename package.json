@@ -1,13 +1,13 @@
 {
-  "name": "deal-room",
+  "name": "deal-go-legend",
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@9.15.4",
   "scripts": {
-    "dev": "corepack pnpm --filter @deal-room/shared build && corepack pnpm --filter @deal-room/game-core build && corepack pnpm --filter @deal-room/web --filter @deal-room/server --parallel dev",
-    "test": "corepack pnpm --filter @deal-room/shared build && corepack pnpm --filter @deal-room/game-core build && corepack pnpm -r test",
-    "lint": "corepack pnpm --filter @deal-room/shared build && corepack pnpm --filter @deal-room/game-core build && corepack pnpm -r lint",
-    "typecheck": "corepack pnpm --filter @deal-room/shared build && corepack pnpm --filter @deal-room/game-core build && corepack pnpm -r typecheck",
+    "dev": "corepack pnpm --filter @deal-go-legend/shared build && corepack pnpm --filter @deal-go-legend/game-core build && corepack pnpm --filter @deal-go-legend/web --filter @deal-go-legend/server --parallel dev",
+    "test": "corepack pnpm --filter @deal-go-legend/shared build && corepack pnpm --filter @deal-go-legend/game-core build && corepack pnpm -r test",
+    "lint": "corepack pnpm --filter @deal-go-legend/shared build && corepack pnpm --filter @deal-go-legend/game-core build && corepack pnpm -r lint",
+    "typecheck": "corepack pnpm --filter @deal-go-legend/shared build && corepack pnpm --filter @deal-go-legend/game-core build && corepack pnpm -r typecheck",
     "build": "corepack pnpm -r build",
     "simulate:banker": "tsx scripts/simulate-banker.ts"
   },

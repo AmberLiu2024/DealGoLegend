@@ -9,8 +9,8 @@ import {
   openCase,
   rejectOffer,
   submitOffer
-} from "@deal-room/game-core";
-import type { BankerDifficulty, BankerPersonality, GameError, GameMode, GameState, Money, PublicPlayerState, Role, RoundPlayerScore, RoundRecord } from "@deal-room/shared";
+} from "@deal-go-legend/game-core";
+import type { BankerDifficulty, BankerPersonality, GameError, GameMode, GameState, Money, PublicPlayerState, Role, RoundPlayerScore, RoundRecord } from "@deal-go-legend/shared";
 import type { RoomRecord, RoomStore } from "./room-store.js";
 import { emptySeries, publicPlayers, roomPublicState } from "./room-store.js";
 

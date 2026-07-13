@@ -1,5 +1,5 @@
 {
-  "name": "@deal-room/web",
+  "name": "@deal-go-legend/web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@deal-room/shared": "workspace:*",
+    "@deal-go-legend/shared": "workspace:*",
     "@hookform/resolvers": "^3.9.1",
     "lucide-react": "^0.468.0",
     "next": "^15.1.2",
