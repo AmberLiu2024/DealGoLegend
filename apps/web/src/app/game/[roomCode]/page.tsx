@@ -2,7 +2,7 @@
 
 import { HandCoins, Home, RefreshCcw } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CLIENT_EVENTS, SERVER_EVENTS, type GameState, type Money } from "@deal-room/shared";
 import { actionId, emitAck, getSocket } from "@/lib/socket";
@@ -16,9 +16,19 @@ const allPrizes: Money[] = [
   30000000, 40000000, 50000000, 75000000, 100000000
 ];
 
+const activePhases = new Set<GameState["phase"]>([
+  "CHOOSING_PERSONAL_CASE",
+  "OPENING_CASES",
+  "WAITING_FOR_BANKER_OFFER",
+  "WAITING_FOR_CONTESTANT_DECISION",
+  "FINAL_REVEAL",
+  "GAME_OVER"
+]);
+
 export default function GamePage() {
   const params = useParams<{ roomCode: string }>();
   const roomCode = params.roomCode.toUpperCase();
+  const router = useRouter();
   const [state, setState] = useState<GameState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -72,6 +82,12 @@ export default function GamePage() {
       window.removeEventListener("keydown", unlock);
     };
   }, []);
+
+  useEffect(() => {
+    if (state && !activePhases.has(state.phase)) {
+      router.replace(`/room/${roomCode}`);
+    }
+  }, [roomCode, router, state]);
 
   async function send(eventName: string, payload: unknown) {
     setPending(true);

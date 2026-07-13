@@ -9,7 +9,7 @@ import { actionId, emitAck, getSocket } from "@/lib/socket";
 import { loadSession } from "@/lib/session";
 import { RulesDialog } from "@/components/RulesDialog";
 
-const activePhases = new Set(["CHOOSING_PERSONAL_CASE", "OPENING_CASES", "WAITING_FOR_BANKER_OFFER", "WAITING_FOR_CONTESTANT_DECISION", "GAME_OVER"]);
+const activePhases = new Set(["CHOOSING_PERSONAL_CASE", "OPENING_CASES", "WAITING_FOR_BANKER_OFFER", "WAITING_FOR_CONTESTANT_DECISION", "FINAL_REVEAL", "GAME_OVER"]);
 
 export default function RoomPage() {
   const params = useParams<{ roomCode: string }>();
@@ -19,6 +19,7 @@ export default function RoomPage() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const me = useMemo(() => state?.players.find((player) => player.isYou), [state]);
+  const gameIsActive = Boolean(state && activePhases.has(state.phase));
 
   useEffect(() => {
     const session = loadSession(roomCode);
@@ -107,21 +108,26 @@ export default function RoomPage() {
           </div>
         )}
         <div className="row">
-          <button className="btn primary row" disabled={pending || !me?.role} onClick={() => send(CLIENT_EVENTS.PLAYER_READY, { actionId: actionId(), ready: !me?.ready })}>
-            <ShieldCheck size={18} /> {me?.ready ? "取消准备" : "准备"}
-          </button>
-          <button
-            className="btn primary row"
-            disabled={pending || state?.phase !== "READY"}
-            onClick={() => {
-              send(CLIENT_EVENTS.GAME_START, { actionId: actionId() }).then((started) => {
-                if (started) router.push(`/game/${roomCode}`);
-              });
-            }}
-          >
-            <Play size={18} /> 开始游戏
-          </button>
-          {state && activePhases.has(state.phase) ? <Link className="btn" href={`/game/${roomCode}`}>进入游戏</Link> : null}
+          {gameIsActive ? (
+            <Link className="btn primary" href={`/game/${roomCode}`}>进入游戏</Link>
+          ) : (
+            <>
+              <button className="btn primary row" disabled={pending || !me?.role} onClick={() => send(CLIENT_EVENTS.PLAYER_READY, { actionId: actionId(), ready: !me?.ready })}>
+                <ShieldCheck size={18} /> {me?.ready ? "取消准备" : "准备"}
+              </button>
+              <button
+                className="btn primary row"
+                disabled={pending || state?.phase !== "READY"}
+                onClick={() => {
+                  send(CLIENT_EVENTS.GAME_START, { actionId: actionId() }).then((started) => {
+                    if (started) router.push(`/game/${roomCode}`);
+                  });
+                }}
+              >
+                <Play size={18} /> 开始游戏
+              </button>
+            </>
+          )}
         </div>
       </section>
     </main>
