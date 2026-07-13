@@ -195,6 +195,7 @@ describe("socket server", () => {
     const record = accepted.data.series.roundRecords[0];
     expect(record).toBeDefined();
     if (!record) return;
+    const previousContestantId = record.contestantPlayerId;
     expect(record.bankerOffer).toBe(50_000);
     const contestantProfit = record.bankerOffer - record.personalCaseValue;
     expect(record.contestantScore).toBe(Math.max(0, contestantProfit));
@@ -207,6 +208,7 @@ describe("socket server", () => {
     expect(secondReady.ok && secondReady.data.phase).toBe("CHOOSING_PERSONAL_CASE");
     if (secondReady.ok) {
       expect(secondReady.data.players.map((player) => player.role).sort()).toEqual(["banker", "contestant"]);
+      expect(secondReady.data.players.find((player) => player.role === "contestant")?.id).not.toBe(previousContestantId);
       expect(secondReady.data.series.roundRecords).toHaveLength(1);
     }
 

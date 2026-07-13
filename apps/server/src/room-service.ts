@@ -314,6 +314,7 @@ export class RoomService {
     this.ensureAction(room, actionId);
     if (!room.game || room.game.publicState.phase !== "GAME_OVER") fail("NOT_GAME_OVER", "本局尚未结束");
     if (room.series.seriesOver) fail("SERIES_OVER", "系列赛已经结束，不能再来一局");
+    const previousContestantId = room.game.publicState.players.find((entry) => entry.role === "contestant")?.id ?? null;
     player.ready = true;
     const allReady = room.players.every((entry) => entry.ready);
     if (!allReady) {
@@ -324,8 +325,11 @@ export class RoomService {
       const firstContestant = randomInt(2) === 0;
       const first = room.players[0] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
       const second = room.players[1] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
-      first.role = firstContestant ? "contestant" : "banker";
-      second.role = firstContestant ? "banker" : "contestant";
+      const firstWouldRepeat = firstContestant && previousContestantId === first.id;
+      const secondWouldRepeat = !firstContestant && previousContestantId === second.id;
+      const useFirstContestant = firstWouldRepeat || secondWouldRepeat ? !firstContestant : firstContestant;
+      first.role = useFirstContestant ? "contestant" : "banker";
+      second.role = useFirstContestant ? "banker" : "contestant";
     }
     if (room.mode === "SINGLE_PLAYER") {
       const first = room.players[0] ?? fail("PLAYER_NOT_FOUND", "玩家不存在");
