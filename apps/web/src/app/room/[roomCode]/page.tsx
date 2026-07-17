@@ -72,6 +72,10 @@ export default function RoomPage() {
     );
   }
 
+  if (!state) {
+    return null;
+  }
+
   return (
     <main className="shell">
       <header className="topbar">
